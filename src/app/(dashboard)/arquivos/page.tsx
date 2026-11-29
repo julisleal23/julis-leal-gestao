@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFiles } from "@/hooks/use-files";
@@ -12,6 +11,7 @@ import { formatDate, cn } from "@/lib/utils";
 import {
   FolderOpen, Folder, FileText, Image, Film, File,
   Upload, Plus, Trash2, ChevronRight, ArrowLeft,
+  Download, Loader2,
 } from "lucide-react";
 
 const FILE_TYPE_ICONS: Record<string, typeof FileText> = {
@@ -26,13 +26,15 @@ const FILE_TYPE_ICONS: Record<string, typeof FileText> = {
 export default function ArquivosPage() {
   const {
     currentFiles, currentSubfolders, currentFolder, currentFolderObj,
-    breadcrumbs, setCurrentFolder, addFile, deleteFile,
-    addFolder, deleteFolder, formatSize,
+    breadcrumbs, setCurrentFolder, uploadFile, deleteFile, getFileUrl,
+    addFolder, deleteFolder, formatSize, uploading,
   } = useFiles();
 
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [showUpload, setShowUpload] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   function handleCreateFolder(e: React.FormEvent) {
     e.preventDefault();
@@ -42,21 +44,27 @@ export default function ArquivosPage() {
     setShowNewFolder(false);
   }
 
-  function handleSimulateUpload() {
-    const names = ["contrato_v2.pdf", "foto_cerimonia_001.jpg", "teaser_final.mp4", "proposta_2024.pdf", "album_preview.png"];
-    const types: Array<"document" | "image" | "video"> = ["document", "image", "video", "document", "image"];
-    const sizes = [245000, 3200000, 15800000, 180000, 5400000];
-    const idx = Math.floor(Math.random() * names.length);
-
-    addFile({
-      name: names[idx],
-      type: types[idx],
-      size: sizes[idx],
-      folder: currentFolder || "",
-      mime_type: types[idx] === "image" ? "image/jpeg" : types[idx] === "video" ? "video/mp4" : "application/pdf",
-      url: "#",
-    });
+  const handleFiles = useCallback(async (fileList: FileList) => {
+    const arr = Array.from(fileList);
+    for (const file of arr) {
+      await uploadFile(file, { folderId: currentFolder });
+    }
     setShowUpload(false);
+  }, [uploadFile, currentFolder]);
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setDragOver(false);
+    if (e.dataTransfer.files.length > 0) {
+      handleFiles(e.dataTransfer.files);
+    }
+  }
+
+  async function handleDownload(file: { url: string; name: string }) {
+    const signedUrl = await getFileUrl(file.url);
+    if (signedUrl) {
+      window.open(signedUrl, "_blank");
+    }
   }
 
   return (
@@ -69,9 +77,18 @@ export default function ArquivosPage() {
 
       {/* Breadcrumbs */}
       <div className="flex items-center gap-1 text-sm">
-        {breadcrumbs.map((folder, i) => (
+        <button
+          onClick={() => setCurrentFolder(null)}
+          className={cn(
+            "rounded px-1.5 py-0.5 hover:bg-neutral-100",
+            currentFolder === null ? "font-medium text-neutral-900" : "text-neutral-500"
+          )}
+        >
+          Raiz
+        </button>
+        {breadcrumbs.map((folder) => (
           <div key={folder.id} className="flex items-center gap-1">
-            {i > 0 && <ChevronRight className="h-3.5 w-3.5 text-neutral-400" />}
+            <ChevronRight className="h-3.5 w-3.5 text-neutral-400" />
             <button
               onClick={() => setCurrentFolder(folder.id)}
               className={cn(
@@ -94,8 +111,10 @@ export default function ArquivosPage() {
             variant="ghost"
             size="sm"
             onClick={() => {
-              const parent = breadcrumbs[breadcrumbs.length - 2];
-              if (parent) setCurrentFolder(parent.id);
+              const parent = breadcrumbs.length >= 2
+                ? breadcrumbs[breadcrumbs.length - 2]
+                : null;
+              setCurrentFolder(parent?.id ?? null);
             }}
           >
             <ArrowLeft className="mr-1 h-4 w-4" /> Voltar
@@ -106,70 +125,107 @@ export default function ArquivosPage() {
         </Button>
       </div>
 
-      {/* Folders */}
-      {currentSubfolders.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase text-neutral-400">Pastas</h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {currentSubfolders.map((folder) => (
-              <button
-                key={folder.id}
-                onClick={() => setCurrentFolder(folder.id)}
-                className="group flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left transition-all hover:border-brand-300 hover:shadow-sm"
-              >
-                <Folder className="h-8 w-8 text-brand-500" />
-                <div className="flex-1 min-w-0">
-                  <p className="truncate text-sm font-medium text-neutral-900">{folder.name}</p>
-                  <p className="text-xs text-neutral-400">
-                    {formatDate(folder.created_at.slice(0, 10))}
-                  </p>
-                </div>
-              </button>
-            ))}
+      {/* Drop zone overlay */}
+      <div
+        className={cn(
+          "relative rounded-xl border-2 border-dashed p-1 transition-colors",
+          dragOver ? "border-brand-400 bg-brand-50/50" : "border-transparent"
+        )}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+      >
+        {dragOver && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-brand-50/80">
+            <div className="text-center">
+              <Upload className="mx-auto h-10 w-10 text-brand-500" />
+              <p className="mt-2 text-sm font-medium text-brand-700">Solte os arquivos aqui</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Files */}
-      {currentFiles.length > 0 ? (
-        <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase text-neutral-400">Arquivos</h3>
-          <div className="space-y-2">
-            {currentFiles.map((file) => {
-              const Icon = FILE_TYPE_ICONS[file.type] || File;
-              return (
-                <div
-                  key={file.id}
-                  className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-3 hover:shadow-sm transition-shadow"
-                >
-                  <Icon className="h-5 w-5 text-neutral-400 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="truncate text-sm font-medium text-neutral-900">{file.name}</p>
-                    <p className="text-xs text-neutral-500">
-                      {formatSize(file.size)} &middot; {formatDate(file.uploaded_at.slice(0, 10))}
-                    </p>
-                  </div>
+        {/* Folders */}
+        {currentSubfolders.length > 0 && (
+          <div className="mb-4">
+            <h3 className="mb-2 text-xs font-semibold uppercase text-neutral-400">Pastas</h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {currentSubfolders.map((folder) => (
+                <div key={folder.id} className="group relative">
                   <button
-                    onClick={() => deleteFile(file.id)}
-                    className="rounded-lg p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-500"
+                    onClick={() => setCurrentFolder(folder.id)}
+                    className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left transition-all hover:border-brand-300 hover:shadow-sm"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Folder className="h-8 w-8 text-brand-500" />
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-sm font-medium text-neutral-900">{folder.name}</p>
+                      <p className="text-xs text-neutral-400">
+                        {formatDate(folder.created_at.slice(0, 10))}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => deleteFolder(folder.id)}
+                    className="absolute top-2 right-2 hidden rounded-lg p-1 text-neutral-400 hover:bg-red-50 hover:text-red-500 group-hover:block"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
-      ) : (
-        currentSubfolders.length === 0 && (
-          <EmptyState
-            icon={FolderOpen}
-            title="Pasta vazia"
-            description="Faça upload de arquivos ou crie subpastas para organizar seus documentos."
-            action={{ label: "+ Upload", onClick: () => setShowUpload(true) }}
-          />
-        )
-      )}
+        )}
+
+        {/* Files */}
+        {currentFiles.length > 0 ? (
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase text-neutral-400">Arquivos</h3>
+            <div className="space-y-2">
+              {currentFiles.map((file) => {
+                const Icon = FILE_TYPE_ICONS[file.type] || File;
+                return (
+                  <div
+                    key={file.id}
+                    className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-3 hover:shadow-sm transition-shadow"
+                  >
+                    <Icon className="h-5 w-5 text-neutral-400 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-sm font-medium text-neutral-900">{file.name}</p>
+                      <p className="text-xs text-neutral-500">
+                        {formatSize(file.size)} &middot; {formatDate(file.uploaded_at.slice(0, 10))}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {file.url && file.url !== "#" && (
+                        <button
+                          onClick={() => handleDownload(file)}
+                          className="rounded-lg p-1.5 text-neutral-400 hover:bg-blue-50 hover:text-blue-500"
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => deleteFile(file.id)}
+                        className="rounded-lg p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-500"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          currentSubfolders.length === 0 && (
+            <EmptyState
+              icon={FolderOpen}
+              title="Pasta vazia"
+              description="Arraste arquivos para cá ou clique em Upload para enviar documentos."
+              action={{ label: "+ Upload", onClick: () => setShowUpload(true) }}
+            />
+          )
+        )}
+      </div>
 
       {/* Modal nova pasta */}
       <Modal
@@ -198,30 +254,61 @@ export default function ArquivosPage() {
         </form>
       </Modal>
 
-      {/* Modal upload simulado */}
+      {/* Modal upload real */}
       <Modal
         open={showUpload}
-        onClose={() => setShowUpload(false)}
+        onClose={() => !uploading && setShowUpload(false)}
         title="Upload de arquivo"
-        description="Envie documentos, fotos ou vídeos"
+        description={`Enviar para: ${currentFolderObj?.name || "Raiz"}`}
         size="sm"
       >
         <div className="space-y-4">
-          <div className="flex flex-col items-center rounded-xl border-2 border-dashed border-neutral-300 bg-neutral-50 p-8">
-            <Upload className="mb-3 h-10 w-10 text-neutral-400" />
-            <p className="text-sm font-medium text-neutral-700">
-              Área de upload
-            </p>
-            <p className="mt-1 text-xs text-neutral-500">
-              O upload real será habilitado após conectar o Supabase Storage
-            </p>
+          <div
+            className={cn(
+              "flex flex-col items-center rounded-xl border-2 border-dashed p-8 cursor-pointer transition-colors",
+              uploading
+                ? "border-neutral-200 bg-neutral-50"
+                : "border-neutral-300 bg-neutral-50 hover:border-brand-400 hover:bg-brand-50/30"
+            )}
+            onClick={() => !uploading && fileInputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (e.dataTransfer.files.length > 0) handleFiles(e.dataTransfer.files);
+            }}
+          >
+            {uploading ? (
+              <>
+                <Loader2 className="mb-3 h-10 w-10 text-brand-500 animate-spin" />
+                <p className="text-sm font-medium text-neutral-700">Enviando...</p>
+              </>
+            ) : (
+              <>
+                <Upload className="mb-3 h-10 w-10 text-neutral-400" />
+                <p className="text-sm font-medium text-neutral-700">
+                  Clique ou arraste arquivos aqui
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Imagens, vídeos, PDFs, documentos (máx. 50 MB)
+                </p>
+              </>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  handleFiles(e.target.files);
+                }
+              }}
+            />
           </div>
-          <div className="flex justify-end gap-3">
-            <Button variant="outline" onClick={() => setShowUpload(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={handleSimulateUpload}>
-              Simular upload
+          <div className="flex justify-end">
+            <Button variant="outline" onClick={() => setShowUpload(false)} disabled={uploading}>
+              Fechar
             </Button>
           </div>
         </div>

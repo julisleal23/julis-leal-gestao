@@ -23,23 +23,33 @@ export interface Folder {
   created_at: string;
 }
 
-export type CreateFileData = Omit<FileItem, "id" | "uploaded_at">;
 export type CreateFolderData = Pick<Folder, "name" | "parent_id">;
 
 const FILE_TYPE_MAP: Record<string, FileItem["type"]> = {
   "image/jpeg": "image",
   "image/png": "image",
   "image/webp": "image",
+  "image/gif": "image",
   "video/mp4": "video",
   "video/quicktime": "video",
+  "video/webm": "video",
   "application/pdf": "document",
+  "application/msword": "document",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "document",
+  "application/vnd.ms-excel": "document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "document",
+  "text/plain": "document",
+  "text/csv": "document",
 };
+
+const BUCKET = "arquivos";
 
 export function useFiles() {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [currentFolder, setCurrentFolder] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
 
   const supabase = createClient();
 
@@ -82,45 +92,96 @@ export function useFiles() {
     Promise.all([fetchFolders(), fetchFiles()]).finally(() => setLoading(false));
   }, [fetchFolders, fetchFiles]);
 
-  const addFile = useCallback(async (data: CreateFileData) => {
-    const fileType = FILE_TYPE_MAP[data.mime_type] || data.type || "other";
-    const { data: row, error } = await supabase
-      .from("attachments")
-      .insert({
-        entity_type: data.wedding_id ? "wedding" : data.client_id ? "client" : "file",
-        entity_id: data.wedding_id || data.client_id || "00000000-0000-0000-0000-000000000000",
-        file_name: data.name,
-        file_url: data.url,
-        file_size: data.size,
-        mime_type: data.mime_type,
-        file_type: fileType,
-        folder_id: data.folder || null,
-      })
-      .select()
-      .single();
+  const uploadFile = useCallback(async (
+    file: File,
+    options?: { folderId?: string | null; weddingId?: string; clientId?: string }
+  ) => {
+    setUploading(true);
+    try {
+      const timestamp = Date.now();
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${timestamp}_${safeName}`;
 
-    if (!error && row) {
-      const file: FileItem = {
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET)
+        .upload(storagePath, file, {
+          cacheControl: "3600",
+          upsert: false,
+        });
+
+      if (uploadError) {
+        console.error("Upload error:", uploadError);
+        return null;
+      }
+
+      const { data: urlData } = supabase.storage
+        .from(BUCKET)
+        .getPublicUrl(storagePath);
+
+      const signedUrl = urlData?.publicUrl || storagePath;
+
+      const fileType = FILE_TYPE_MAP[file.type] || "other";
+      const entityType = options?.weddingId ? "wedding" : options?.clientId ? "client" : "file";
+      const entityId = options?.weddingId || options?.clientId || "00000000-0000-0000-0000-000000000000";
+
+      const { data: row, error: dbError } = await supabase
+        .from("attachments")
+        .insert({
+          entity_type: entityType,
+          entity_id: entityId,
+          file_name: file.name,
+          file_url: storagePath,
+          file_size: file.size,
+          mime_type: file.type,
+          file_type: fileType,
+          folder_id: options?.folderId || null,
+        })
+        .select()
+        .single();
+
+      if (dbError || !row) {
+        console.error("DB error:", dbError);
+        return null;
+      }
+
+      const newFile: FileItem = {
         id: row.id,
-        name: row.file_name,
+        name: file.name,
         type: fileType,
-        size: row.file_size || 0,
+        size: file.size,
         folder: row.folder_id || "",
-        mime_type: row.mime_type || "",
+        mime_type: file.type,
         url: row.file_url,
         uploaded_at: row.created_at,
       };
-      setFiles((prev) => [file, ...prev]);
-      return file;
+      setFiles((prev) => [newFile, ...prev]);
+      return newFile;
+    } finally {
+      setUploading(false);
     }
-    return null;
   }, [supabase]);
 
   const deleteFile = useCallback(async (id: string) => {
+    const file = files.find((f) => f.id === id);
+    if (!file) return;
+
+    if (file.url && file.url !== "#") {
+      await supabase.storage.from(BUCKET).remove([file.url]);
+    }
+
     const { error } = await supabase.from("attachments").delete().eq("id", id);
     if (!error) {
       setFiles((prev) => prev.filter((f) => f.id !== id));
     }
+  }, [supabase, files]);
+
+  const getFileUrl = useCallback(async (storagePath: string) => {
+    const { data, error } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(storagePath, 3600);
+
+    if (!error && data) return data.signedUrl;
+    return null;
   }, [supabase]);
 
   const addFolder = useCallback(async (data: CreateFolderData) => {
@@ -139,12 +200,19 @@ export function useFiles() {
   }, [supabase]);
 
   const deleteFolder = useCallback(async (id: string) => {
+    const folderFiles = files.filter((f) => f.folder === id);
+    for (const f of folderFiles) {
+      if (f.url && f.url !== "#") {
+        await supabase.storage.from(BUCKET).remove([f.url]);
+      }
+    }
+
     const { error } = await supabase.from("folders").delete().eq("id", id);
     if (!error) {
       setFolders((prev) => prev.filter((f) => f.id !== id));
       setFiles((prev) => prev.filter((f) => f.folder !== id));
     }
-  }, [supabase]);
+  }, [supabase, files]);
 
   const rootFolders = useMemo(() => folders.filter((f) => !f.parent_id), [folders]);
 
@@ -183,14 +251,16 @@ export function useFiles() {
     files,
     folders,
     loading,
+    uploading,
     currentFiles,
     currentSubfolders,
     currentFolder,
     currentFolderObj,
     breadcrumbs,
     setCurrentFolder,
-    addFile,
+    uploadFile,
     deleteFile,
+    getFileUrl,
     addFolder,
     deleteFolder,
     formatSize,
