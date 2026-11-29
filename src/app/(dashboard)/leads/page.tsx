@@ -1,0 +1,193 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Modal } from "@/components/ui/modal";
+import { Tabs } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { LeadForm } from "@/components/leads/lead-form";
+import { LeadTable } from "@/components/leads/lead-table";
+import { LeadKanban } from "@/components/leads/lead-kanban";
+import { useLeads } from "@/hooks/use-leads";
+import {
+  LEAD_STATUS_OPTIONS,
+  LEAD_ORIGIN_OPTIONS,
+} from "@/lib/constants";
+import { Users, Search, Filter } from "lucide-react";
+import type { Lead } from "@/types/database";
+
+export default function LeadsPage() {
+  const { leads, addLead, updateLead, updateLeadStatus, deleteLead } = useLeads();
+  const [showForm, setShowForm] = useState(false);
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [view, setView] = useState<"lista" | "kanban">("lista");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [originFilter, setOriginFilter] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+
+  const filteredLeads = useMemo(() => {
+    return leads.filter((lead) => {
+      const matchesSearch =
+        !search ||
+        lead.name.toLowerCase().includes(search.toLowerCase()) ||
+        lead.email?.toLowerCase().includes(search.toLowerCase()) ||
+        lead.phone?.includes(search) ||
+        lead.whatsapp?.includes(search) ||
+        lead.wedding_venue?.toLowerCase().includes(search.toLowerCase());
+
+      const matchesStatus = !statusFilter || lead.status === statusFilter;
+      const matchesOrigin = !originFilter || lead.origin === originFilter;
+
+      return matchesSearch && matchesStatus && matchesOrigin;
+    });
+  }, [leads, search, statusFilter, originFilter]);
+
+  function handleLeadClick(lead: Lead) {
+    setEditingLead(lead);
+    setShowForm(true);
+  }
+
+  function handleCloseForm() {
+    setShowForm(false);
+    setEditingLead(null);
+  }
+
+  const activeFilters = [statusFilter, originFilter].filter(Boolean).length;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Leads"
+        description={`${leads.length} lead${leads.length !== 1 ? "s" : ""} cadastrado${leads.length !== 1 ? "s" : ""}`}
+        action={{ label: "+ Novo Lead", onClick: () => setShowForm(true) }}
+      >
+        <Tabs
+          tabs={[
+            { id: "lista", label: "Lista" },
+            { id: "kanban", label: "Funil" },
+          ]}
+          activeTab={view}
+          onChange={(id) => setView(id as "lista" | "kanban")}
+        />
+      </PageHeader>
+
+      {/* Search & Filters */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+          <input
+            type="text"
+            placeholder="Buscar por nome, e-mail, telefone ou local..."
+            className="w-full rounded-lg border border-neutral-300 bg-white py-2 pl-10 pr-4 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <button
+          onClick={() => setShowFilters(!showFilters)}
+          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+            activeFilters > 0
+              ? "border-brand-300 bg-brand-50 text-brand-700"
+              : "border-neutral-300 text-neutral-600 hover:bg-neutral-50"
+          }`}
+        >
+          <Filter className="h-4 w-4" />
+          Filtros
+          {activeFilters > 0 && (
+            <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {activeFilters}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {showFilters && (
+        <div className="flex flex-wrap gap-3 rounded-lg border border-neutral-200 bg-white p-4">
+          <div className="w-48">
+            <Select
+              id="status-filter"
+              options={[...LEAD_STATUS_OPTIONS]}
+              placeholder="Todos os status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            />
+          </div>
+          <div className="w-48">
+            <Select
+              id="origin-filter"
+              options={[...LEAD_ORIGIN_OPTIONS]}
+              placeholder="Todas as origens"
+              value={originFilter}
+              onChange={(e) => setOriginFilter(e.target.value)}
+            />
+          </div>
+          {activeFilters > 0 && (
+            <button
+              onClick={() => {
+                setStatusFilter("");
+                setOriginFilter("");
+              }}
+              className="self-center text-sm text-brand-600 hover:text-brand-700 font-medium"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Content */}
+      {leads.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="Nenhum lead cadastrado"
+          description="Comece adicionando seu primeiro lead para acompanhar o funil comercial."
+          action={{
+            label: "+ Novo Lead",
+            onClick: () => setShowForm(true),
+          }}
+        />
+      ) : view === "lista" ? (
+        <LeadTable
+          leads={filteredLeads}
+          onLeadClick={handleLeadClick}
+          onDelete={deleteLead}
+        />
+      ) : (
+        <LeadKanban
+          leads={filteredLeads}
+          onStatusChange={updateLeadStatus}
+          onLeadClick={handleLeadClick}
+        />
+      )}
+
+      {/* Modal de formulário */}
+      <Modal
+        open={showForm}
+        onClose={handleCloseForm}
+        title={editingLead ? "Editar lead" : "Novo lead"}
+        description={
+          editingLead
+            ? "Atualize as informações do lead"
+            : "Preencha as informações do novo lead"
+        }
+        size="lg"
+      >
+        <LeadForm
+          initialData={editingLead ?? undefined}
+          onCancel={handleCloseForm}
+          onSubmit={(data) => {
+            if (editingLead) {
+              updateLead(editingLead.id, data as Partial<Lead>);
+            } else {
+              addLead(data);
+            }
+            handleCloseForm();
+          }}
+        />
+      </Modal>
+    </div>
+  );
+}
