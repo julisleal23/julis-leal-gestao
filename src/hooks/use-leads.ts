@@ -1,15 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import type { Lead, LeadStatus, LeadOrigin, ServiceType } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
+import { useState, useCallback, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
+import type { Lead, LeadStatus } from "@/types/database";
 
 export interface CreateLeadData {
   name: string;
@@ -21,8 +14,8 @@ export interface CreateLeadData {
   wedding_venue?: string;
   ceremony_time?: string;
   guest_count?: number;
-  service_interest?: ServiceType;
-  origin: LeadOrigin;
+  service_interest?: string;
+  origin: string;
   estimated_value?: number;
   status?: LeadStatus;
   notes?: string;
@@ -30,56 +23,82 @@ export interface CreateLeadData {
 
 export function useLeads() {
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addLead = useCallback((data: CreateLeadData) => {
-    const lead: Lead = {
-      id: generateId(),
-      name: data.name,
-      phone: data.phone || null,
-      whatsapp: data.whatsapp || null,
-      email: data.email || null,
-      instagram: data.instagram || null,
-      wedding_date: data.wedding_date || null,
-      wedding_venue: data.wedding_venue || null,
-      ceremony_time: data.ceremony_time || null,
-      guest_count: data.guest_count || null,
-      service_interest: data.service_interest || null,
-      origin: data.origin,
-      estimated_value: data.estimated_value || null,
-      assigned_to: null,
-      status: data.status || "novo",
-      notes: data.notes || null,
-      tags: [],
-      created_at: now(),
-      updated_at: now(),
-    };
-    setLeads((prev) => [lead, ...prev]);
-    return lead;
-  }, []);
+  const supabase = createClient();
 
-  const updateLead = useCallback((id: string, data: Partial<Lead>) => {
-    setLeads((prev) =>
-      prev.map((lead) =>
-        lead.id === id
-          ? { ...lead, ...data, updated_at: now() }
-          : lead
-      )
-    );
-  }, []);
+  const fetchLeads = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("leads")
+      .select("*")
+      .order("created_at", { ascending: false });
 
-  const updateLeadStatus = useCallback((id: string, status: LeadStatus) => {
-    setLeads((prev) =>
-      prev.map((lead) =>
-        lead.id === id
-          ? { ...lead, status, updated_at: now() }
-          : lead
-      )
-    );
-  }, []);
+    if (!error && data) {
+      setLeads(data as Lead[]);
+    }
+    setLoading(false);
+  }, [supabase]);
 
-  const deleteLead = useCallback((id: string) => {
-    setLeads((prev) => prev.filter((lead) => lead.id !== id));
-  }, []);
+  useEffect(() => {
+    fetchLeads();
+  }, [fetchLeads]);
 
-  return { leads, addLead, updateLead, updateLeadStatus, deleteLead };
+  const addLead = useCallback(async (data: CreateLeadData) => {
+    const { data: lead, error } = await supabase
+      .from("leads")
+      .insert({
+        name: data.name,
+        phone: data.phone || null,
+        whatsapp: data.whatsapp || null,
+        email: data.email || null,
+        instagram: data.instagram || null,
+        wedding_date: data.wedding_date || null,
+        wedding_venue: data.wedding_venue || null,
+        ceremony_time: data.ceremony_time || null,
+        guest_count: data.guest_count || null,
+        service_interest: data.service_interest || null,
+        origin: data.origin,
+        estimated_value: data.estimated_value || null,
+        status: data.status || "novo",
+        notes: data.notes || null,
+        tags: [],
+      })
+      .select()
+      .single();
+
+    if (!error && lead) {
+      setLeads((prev) => [lead as Lead, ...prev]);
+      return lead as Lead;
+    }
+    return null;
+  }, [supabase]);
+
+  const updateLead = useCallback(async (id: string, data: Partial<Lead>) => {
+    const { error } = await supabase
+      .from("leads")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setLeads((prev) =>
+        prev.map((lead) =>
+          lead.id === id ? { ...lead, ...data, updated_at: new Date().toISOString() } : lead
+        )
+      );
+    }
+  }, [supabase]);
+
+  const updateLeadStatus = useCallback(async (id: string, status: LeadStatus) => {
+    await updateLead(id, { status });
+  }, [updateLead]);
+
+  const deleteLead = useCallback(async (id: string) => {
+    const { error } = await supabase.from("leads").delete().eq("id", id);
+    if (!error) {
+      setLeads((prev) => prev.filter((lead) => lead.id !== id));
+    }
+  }, [supabase]);
+
+  return { leads, loading, addLead, updateLead, updateLeadStatus, deleteLead, refetch: fetchLeads };
 }

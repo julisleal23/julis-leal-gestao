@@ -1,15 +1,8 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { Installment, Expense, PaymentStatus, PaymentMethod } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface CreateInstallmentData {
   contract_id: string;
@@ -32,78 +25,136 @@ export interface CreateExpenseData {
 export function useFinanceiro() {
   const [installments, setInstallments] = useState<Installment[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addInstallment = useCallback((data: CreateInstallmentData) => {
-    const installment: Installment = {
-      id: generateId(),
-      contract_id: data.contract_id,
-      number: data.number,
-      due_date: data.due_date,
-      amount: data.amount,
-      paid_amount: 0,
-      payment_status: "pendente",
-      payment_method: data.payment_method || null,
-      paid_at: null,
-      notes: data.notes || null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setInstallments((prev) => [...prev, installment]);
-    return installment;
-  }, []);
+  const supabase = createClient();
+
+  const fetchInstallments = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("installments")
+      .select("*")
+      .order("due_date", { ascending: true });
+
+    if (!error && data) {
+      setInstallments(data as Installment[]);
+    }
+  }, [supabase]);
+
+  const fetchExpenses = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("expenses")
+      .select("*")
+      .order("due_date", { ascending: false });
+
+    if (!error && data) {
+      setExpenses(data as Expense[]);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([fetchInstallments(), fetchExpenses()]).finally(() => setLoading(false));
+  }, [fetchInstallments, fetchExpenses]);
+
+  const addInstallment = useCallback(async (data: CreateInstallmentData) => {
+    const { data: installment, error } = await supabase
+      .from("installments")
+      .insert({
+        contract_id: data.contract_id,
+        number: data.number,
+        due_date: data.due_date,
+        amount: data.amount,
+        paid_amount: 0,
+        payment_status: "pendente",
+        payment_method: data.payment_method || null,
+        notes: data.notes || null,
+      })
+      .select()
+      .single();
+
+    if (!error && installment) {
+      setInstallments((prev) => [...prev, installment as Installment]);
+      return installment as Installment;
+    }
+    return null;
+  }, [supabase]);
 
   const markAsPaid = useCallback(
-    (id: string, method: PaymentMethod, amount?: number) => {
-      setInstallments((prev) =>
-        prev.map((inst) =>
-          inst.id === id
-            ? {
-                ...inst,
-                payment_status: "pago" as PaymentStatus,
-                payment_method: method,
-                paid_amount: amount ?? inst.amount,
-                paid_at: now(),
-                updated_at: now(),
-              }
-            : inst
-        )
-      );
+    async (id: string, method: PaymentMethod, amount?: number) => {
+      const inst = installments.find((i) => i.id === id);
+      const paidAmount = amount ?? inst?.amount ?? 0;
+      const now = new Date().toISOString();
+
+      const { error } = await supabase
+        .from("installments")
+        .update({
+          payment_status: "pago" as PaymentStatus,
+          payment_method: method,
+          paid_amount: paidAmount,
+          paid_at: now,
+          updated_at: now,
+        })
+        .eq("id", id);
+
+      if (!error) {
+        setInstallments((prev) =>
+          prev.map((i) =>
+            i.id === id
+              ? { ...i, payment_status: "pago" as PaymentStatus, payment_method: method, paid_amount: paidAmount, paid_at: now, updated_at: now }
+              : i
+          )
+        );
+      }
     },
-    []
+    [supabase, installments]
   );
 
-  const addExpense = useCallback((data: CreateExpenseData) => {
-    const expense: Expense = {
-      id: generateId(),
-      description: data.description,
-      category: data.category,
-      amount: data.amount,
-      due_date: data.due_date,
-      paid_at: null,
-      payment_status: "pendente",
-      supplier_id: null,
-      wedding_id: data.wedding_id || null,
-      notes: data.notes || null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setExpenses((prev) => [expense, ...prev]);
-    return expense;
-  }, []);
+  const addExpense = useCallback(async (data: CreateExpenseData) => {
+    const { data: expense, error } = await supabase
+      .from("expenses")
+      .insert({
+        description: data.description,
+        category: data.category,
+        amount: data.amount,
+        due_date: data.due_date,
+        payment_status: "pendente",
+        wedding_id: data.wedding_id || null,
+        notes: data.notes || null,
+      })
+      .select()
+      .single();
 
-  const markExpensePaid = useCallback((id: string) => {
-    setExpenses((prev) =>
-      prev.map((exp) =>
-        exp.id === id
-          ? { ...exp, payment_status: "pago" as PaymentStatus, paid_at: now(), updated_at: now() }
-          : exp
-      )
-    );
-  }, []);
+    if (!error && expense) {
+      setExpenses((prev) => [expense as Expense, ...prev]);
+      return expense as Expense;
+    }
+    return null;
+  }, [supabase]);
 
-  const deleteExpense = useCallback((id: string) => {
-    setExpenses((prev) => prev.filter((exp) => exp.id !== id));
-  }, []);
+  const markExpensePaid = useCallback(async (id: string) => {
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from("expenses")
+      .update({ payment_status: "pago" as PaymentStatus, paid_at: now, updated_at: now })
+      .eq("id", id);
+
+    if (!error) {
+      setExpenses((prev) =>
+        prev.map((exp) =>
+          exp.id === id
+            ? { ...exp, payment_status: "pago" as PaymentStatus, paid_at: now, updated_at: now }
+            : exp
+        )
+      );
+    }
+  }, [supabase]);
+
+  const deleteExpense = useCallback(async (id: string) => {
+    const { error } = await supabase.from("expenses").delete().eq("id", id);
+    if (!error) {
+      setExpenses((prev) => prev.filter((exp) => exp.id !== id));
+    }
+  }, [supabase]);
 
   const [today, setToday] = useState("");
   useEffect(() => {
@@ -115,29 +166,29 @@ export function useFinanceiro() {
 
     const totalReceivable = installments
       .filter((i) => i.payment_status === "pendente")
-      .reduce((sum, i) => sum + i.amount, 0);
+      .reduce((sum, i) => sum + Number(i.amount), 0);
 
     const overdue = today
       ? installments
           .filter((i) => i.payment_status === "pendente" && i.due_date < today)
-          .reduce((sum, i) => sum + i.amount, 0)
+          .reduce((sum, i) => sum + Number(i.amount), 0)
       : 0;
 
     const monthRevenue = monthStart
       ? installments
           .filter((i) => i.payment_status === "pago" && i.paid_at?.startsWith(monthStart))
-          .reduce((sum, i) => sum + i.paid_amount, 0)
+          .reduce((sum, i) => sum + Number(i.paid_amount), 0)
       : 0;
 
     const monthExpenses = monthStart
       ? expenses
           .filter((e) => e.payment_status === "pago" && e.paid_at?.startsWith(monthStart))
-          .reduce((sum, e) => sum + e.amount, 0)
+          .reduce((sum, e) => sum + Number(e.amount), 0)
       : 0;
 
     const pendingExpenses = expenses
       .filter((e) => e.payment_status === "pendente")
-      .reduce((sum, e) => sum + e.amount, 0);
+      .reduce((sum, e) => sum + Number(e.amount), 0);
 
     return { totalReceivable, overdue, monthRevenue, monthExpenses, pendingExpenses };
   }, [installments, expenses, today]);
@@ -146,10 +197,12 @@ export function useFinanceiro() {
     installments,
     expenses,
     summary,
+    loading,
     addInstallment,
     markAsPaid,
     addExpense,
     markExpensePaid,
     deleteExpense,
+    refetch: () => Promise.all([fetchInstallments(), fetchExpenses()]),
   };
 }

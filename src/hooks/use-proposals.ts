@@ -1,15 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { Proposal, ProposalStatus } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface CreateProposalData {
   lead_id?: string;
@@ -24,53 +17,96 @@ export interface CreateProposalData {
 
 export function useProposals() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addProposal = useCallback((data: CreateProposalData) => {
+  const supabase = createClient();
+
+  const fetchProposals = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("proposals")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setProposals(data as Proposal[]);
+    }
+    setLoading(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchProposals();
+  }, [fetchProposals]);
+
+  const addProposal = useCallback(async (data: CreateProposalData) => {
     const discount = data.discount || 0;
-    const proposal: Proposal = {
-      id: generateId(),
-      lead_id: data.lead_id || null,
-      client_id: data.client_id || null,
-      wedding_id: data.wedding_id || null,
-      package_id: data.package_id || null,
-      status: "rascunho",
-      total_value: data.total_value,
-      discount,
-      final_value: data.total_value - discount,
-      valid_until: data.valid_until || null,
-      notes: data.notes || null,
-      sent_at: null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setProposals((prev) => [proposal, ...prev]);
-    return proposal;
-  }, []);
+    const finalValue = data.total_value - discount;
 
-  const updateProposal = useCallback((id: string, data: Partial<Proposal>) => {
-    setProposals((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, ...data, updated_at: now() } : p))
-    );
-  }, []);
+    const { data: proposal, error } = await supabase
+      .from("proposals")
+      .insert({
+        lead_id: data.lead_id || null,
+        client_id: data.client_id || null,
+        wedding_id: data.wedding_id || null,
+        package_id: data.package_id || null,
+        status: "rascunho",
+        total_value: data.total_value,
+        discount,
+        final_value: finalValue,
+        valid_until: data.valid_until || null,
+        notes: data.notes || null,
+      })
+      .select()
+      .single();
 
-  const updateStatus = useCallback((id: string, status: ProposalStatus) => {
-    setProposals((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              status,
-              sent_at: status === "enviada" && !p.sent_at ? now() : p.sent_at,
-              updated_at: now(),
-            }
-          : p
-      )
-    );
-  }, []);
+    if (!error && proposal) {
+      setProposals((prev) => [proposal as Proposal, ...prev]);
+      return proposal as Proposal;
+    }
+    return null;
+  }, [supabase]);
 
-  const deleteProposal = useCallback((id: string) => {
-    setProposals((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const updateProposal = useCallback(async (id: string, data: Partial<Proposal>) => {
+    const { error } = await supabase
+      .from("proposals")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
 
-  return { proposals, addProposal, updateProposal, updateStatus, deleteProposal };
+    if (!error) {
+      setProposals((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, ...data, updated_at: new Date().toISOString() } : p))
+      );
+    }
+  }, [supabase]);
+
+  const updateStatus = useCallback(async (id: string, status: ProposalStatus) => {
+    const updates: Partial<Proposal> = { status };
+    if (status === "enviada") {
+      updates.sent_at = new Date().toISOString();
+    }
+
+    const { error } = await supabase
+      .from("proposals")
+      .update({ ...updates, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setProposals((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? { ...p, ...updates, updated_at: new Date().toISOString() }
+            : p
+        )
+      );
+    }
+  }, [supabase]);
+
+  const deleteProposal = useCallback(async (id: string) => {
+    const { error } = await supabase.from("proposals").delete().eq("id", id);
+    if (!error) {
+      setProposals((prev) => prev.filter((p) => p.id !== id));
+    }
+  }, [supabase]);
+
+  return { proposals, loading, addProposal, updateProposal, updateStatus, deleteProposal, refetch: fetchProposals };
 }

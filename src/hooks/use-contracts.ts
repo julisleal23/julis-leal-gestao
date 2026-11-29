@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { Contract, ContractStatus } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface ContractTemplate {
   id: string;
   name: string;
+  description: string | null;
+  service_type: string | null;
   content: string;
   variables: string[];
+  active: boolean;
+  version: number;
   created_at: string;
 }
 
@@ -31,6 +28,8 @@ export interface CreateContractData {
 const DEFAULT_TEMPLATE: ContractTemplate = {
   id: "tpl_default",
   name: "Contrato Padrão de Fotografia",
+  description: "Modelo padrão para serviços de fotografia de casamento",
+  service_type: "fotografia",
   content: `CONTRATO DE PRESTAÇÃO DE SERVIÇOS FOTOGRÁFICOS
 
 CONTRATANTE: {{cliente_nome}}, inscrito(a) no CPF sob o n.º {{cliente_cpf}}, residente e domiciliado(a) em {{cliente_endereco}}, {{cliente_cidade}} - {{cliente_uf}}.
@@ -74,57 +73,120 @@ CONTRATADO(A): Julis Leal Fotografia`,
     "valor_total", "valor_extenso", "servicos_adicionais", "entregas_adicionais",
     "prazo_entrega", "clausulas_adicionais",
   ],
+  active: true,
+  version: 1,
   created_at: "2024-01-01T00:00:00Z",
 };
 
 export function useContracts() {
   const [contracts, setContracts] = useState<Contract[]>([]);
-  const [templates] = useState<ContractTemplate[]>([DEFAULT_TEMPLATE]);
+  const [templates, setTemplates] = useState<ContractTemplate[]>([DEFAULT_TEMPLATE]);
+  const [loading, setLoading] = useState(true);
 
-  const addContract = useCallback((data: CreateContractData) => {
-    const contract: Contract = {
-      id: generateId(),
-      proposal_id: data.proposal_id || null,
-      client_id: data.client_id,
-      wedding_id: data.wedding_id,
-      template_id: data.template_id,
-      version: 1,
-      status: "rascunho",
-      content: data.content,
-      total_value: data.total_value,
-      signed_at: null,
-      signed_document_url: null,
-      created_at: now(),
-      updated_at: now(),
+  const supabase = createClient();
+
+  const fetchContracts = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("contracts")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setContracts(data as Contract[]);
+    }
+    setLoading(false);
+  }, [supabase]);
+
+  const fetchTemplates = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("contract_templates")
+      .select("*")
+      .eq("active", true)
+      .order("name");
+
+    if (!error && data && data.length > 0) {
+      setTemplates(data as ContractTemplate[]);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchContracts();
+    fetchTemplates();
+  }, [fetchContracts, fetchTemplates]);
+
+  const addContract = useCallback(async (data: CreateContractData) => {
+    const { data: contract, error } = await supabase
+      .from("contracts")
+      .insert({
+        proposal_id: data.proposal_id || null,
+        client_id: data.client_id,
+        wedding_id: data.wedding_id,
+        template_id: data.template_id,
+        version: 1,
+        status: "rascunho",
+        content: data.content,
+        total_value: data.total_value,
+      })
+      .select()
+      .single();
+
+    if (!error && contract) {
+      setContracts((prev) => [contract as Contract, ...prev]);
+      return contract as Contract;
+    }
+    return null;
+  }, [supabase]);
+
+  const updateContract = useCallback(async (id: string, data: Partial<Contract>) => {
+    const { error } = await supabase
+      .from("contracts")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setContracts((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, ...data, updated_at: new Date().toISOString() } : c))
+      );
+    }
+  }, [supabase]);
+
+  const updateStatus = useCallback(async (id: string, status: ContractStatus) => {
+    const updates: Record<string, unknown> = {
+      status,
+      updated_at: new Date().toISOString(),
     };
-    setContracts((prev) => [contract, ...prev]);
-    return contract;
-  }, []);
+    if (status === "assinado") {
+      updates.signed_at = new Date().toISOString();
+    }
 
-  const updateContract = useCallback((id: string, data: Partial<Contract>) => {
-    setContracts((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...data, updated_at: now() } : c))
-    );
-  }, []);
+    const { error } = await supabase
+      .from("contracts")
+      .update(updates)
+      .eq("id", id);
 
-  const updateStatus = useCallback((id: string, status: ContractStatus) => {
-    setContracts((prev) =>
-      prev.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              status,
-              signed_at: status === "assinado" ? now() : c.signed_at,
-              updated_at: now(),
-            }
-          : c
-      )
-    );
-  }, []);
+    if (!error) {
+      setContracts((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                status,
+                signed_at: status === "assinado" ? new Date().toISOString() : c.signed_at,
+                updated_at: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+    }
+  }, [supabase]);
 
-  const deleteContract = useCallback((id: string) => {
-    setContracts((prev) => prev.filter((c) => c.id !== id));
-  }, []);
+  const deleteContract = useCallback(async (id: string) => {
+    const { error } = await supabase.from("contracts").delete().eq("id", id);
+    if (!error) {
+      setContracts((prev) => prev.filter((c) => c.id !== id));
+    }
+  }, [supabase]);
 
   function fillTemplate(templateId: string, variables: Record<string, string>): string {
     const template = templates.find((t) => t.id === templateId);
@@ -139,10 +201,12 @@ export function useContracts() {
   return {
     contracts,
     templates,
+    loading,
     addContract,
     updateContract,
     updateStatus,
     deleteContract,
     fillTemplate,
+    refetch: fetchContracts,
   };
 }
