@@ -11,8 +11,9 @@ import { useSettings } from "@/hooks/use-settings";
 import { cn } from "@/lib/utils";
 import {
   Building2, Bell, Palette, Shield, Save,
-  Check,
+  Check, Link2, Calendar,
 } from "lucide-react";
+import { useGoogleCalendar } from "@/hooks/use-google-calendar";
 
 const UF_OPTIONS = [
   { value: "", label: "Selecione" },
@@ -29,6 +30,7 @@ const UF_OPTIONS = [
 
 const TABS = [
   { id: "empresa", label: "Empresa" },
+  { id: "integracoes", label: "Integrações" },
   { id: "notificacoes", label: "Notificações" },
   { id: "aparencia", label: "Aparência" },
   { id: "seguranca", label: "Segurança" },
@@ -36,6 +38,7 @@ const TABS = [
 
 export default function ConfiguracoesPage() {
   const { company, notifications, appearance, updateCompany, updateNotifications, updateAppearance } = useSettings();
+  const gcal = useGoogleCalendar();
   const [activeTab, setActiveTab] = useState("empresa");
   const [saved, setSaved] = useState(false);
 
@@ -95,6 +98,108 @@ export default function ConfiguracoesPage() {
                 <Button onClick={showSaved}>
                   {saved ? <><Check className="mr-1 h-4 w-4" /> Salvo</> : <><Save className="mr-1 h-4 w-4" /> Salvar alterações</>}
                 </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Integrações */}
+      {activeTab === "integracoes" && (
+        <Card>
+          <CardContent className="p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="rounded-lg bg-blue-50 p-2">
+                <Link2 className="h-5 w-5 text-blue-600" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-neutral-900">Integrações</h3>
+                <p className="text-sm text-neutral-500">Conecte serviços externos ao sistema</p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {/* Google Calendar */}
+              <div className="rounded-lg border border-neutral-200 p-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-white border border-neutral-200 p-2">
+                      <Calendar className="h-5 w-5 text-blue-500" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">Google Calendar</p>
+                      <p className="text-xs text-neutral-500">
+                        Sincronize casamentos, reuniões e compromissos
+                      </p>
+                    </div>
+                  </div>
+                  {gcal.status.loading ? (
+                    <span className="text-xs text-neutral-400">Verificando...</span>
+                  ) : gcal.status.connected ? (
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-green-50 border border-green-200 px-3 py-1 text-xs font-medium text-green-700">
+                        Conectado
+                      </span>
+                    </div>
+                  ) : (
+                    <Button size="sm" onClick={gcal.connect}>
+                      Conectar
+                    </Button>
+                  )}
+                </div>
+                {gcal.status.connected && gcal.status.email && (
+                  <div className="mt-3 rounded-lg bg-neutral-50 p-3">
+                    <p className="text-xs text-neutral-500">
+                      Conta: <span className="font-medium text-neutral-700">{gcal.status.email}</span>
+                    </p>
+                    <p className="text-xs text-neutral-400 mt-1">
+                      Eventos criados na Agenda serão sincronizados automaticamente com seu Google Calendar.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* WhatsApp - futuro */}
+              <div className="rounded-lg border border-neutral-200 p-4 opacity-60">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-white border border-neutral-200 p-2">
+                      <svg className="h-5 w-5 text-green-500" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/>
+                        <path d="M12 2C6.477 2 2 6.477 2 12c0 1.89.525 3.66 1.438 5.168L2 22l4.832-1.438A9.955 9.955 0 0012 22c5.523 0 10-4.477 10-10S17.523 2 12 2zm0 18a7.96 7.96 0 01-4.11-1.14l-.29-.174-3.03.795.81-2.96-.19-.3A7.963 7.963 0 014 12c0-4.411 3.589-8 8-8s8 3.589 8 8-3.589 8-8 8z"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">WhatsApp Business</p>
+                      <p className="text-xs text-neutral-500">
+                        Envie mensagens e lembretes automáticos (em breve)
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
+                    Em breve
+                  </span>
+                </div>
+              </div>
+
+              {/* Autentique - futuro */}
+              <div className="rounded-lg border border-neutral-200 p-4 opacity-60">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-white border border-neutral-200 p-2">
+                      <Shield className="h-5 w-5 text-indigo-500" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">Autentique</p>
+                      <p className="text-xs text-neutral-500">
+                        Assinatura digital de contratos (em breve)
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500">
+                    Em breve
+                  </span>
+                </div>
               </div>
             </div>
           </CardContent>
