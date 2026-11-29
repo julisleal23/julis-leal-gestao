@@ -8,13 +8,14 @@ import {
   LEAD_ORIGIN_OPTIONS,
 } from "@/lib/constants";
 import type { Lead } from "@/types/database";
-import { MoreHorizontal, Eye, Trash2 } from "lucide-react";
+import { MoreHorizontal, Eye, Trash2, UserCheck } from "lucide-react";
 import { useState } from "react";
 
 interface LeadTableProps {
   leads: Lead[];
   onLeadClick: (lead: Lead) => void;
   onDelete: (id: string) => void;
+  onConvertToClient?: (lead: Lead) => void;
 }
 
 function statusLabel(value: string) {
@@ -25,7 +26,7 @@ function originLabel(value: string) {
   return LEAD_ORIGIN_OPTIONS.find((o) => o.value === value)?.label || value;
 }
 
-export function LeadTable({ leads, onLeadClick, onDelete }: LeadTableProps) {
+export function LeadTable({ leads, onLeadClick, onDelete, onConvertToClient }: LeadTableProps) {
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
 
   if (leads.length === 0) return null;
@@ -142,6 +143,19 @@ export function LeadTable({ leads, onLeadClick, onDelete }: LeadTableProps) {
                               <Eye className="h-4 w-4" />
                               Ver detalhes
                             </button>
+                            {onConvertToClient && lead.status === "fechado" && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuOpen(null);
+                                  onConvertToClient(lead);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <UserCheck className="h-4 w-4" />
+                                Converter em cliente
+                              </button>
+                            )}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();

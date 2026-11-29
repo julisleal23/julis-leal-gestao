@@ -11,6 +11,7 @@ import { LeadForm } from "@/components/leads/lead-form";
 import { LeadTable } from "@/components/leads/lead-table";
 import { LeadKanban } from "@/components/leads/lead-kanban";
 import { useLeads } from "@/hooks/use-leads";
+import { useClients } from "@/hooks/use-clients";
 import {
   LEAD_STATUS_OPTIONS,
   LEAD_ORIGIN_OPTIONS,
@@ -20,6 +21,7 @@ import type { Lead } from "@/types/database";
 
 export default function LeadsPage() {
   const { leads, addLead, updateLead, updateLeadStatus, deleteLead } = useLeads();
+  const { convertFromLead } = useClients();
   const [showForm, setShowForm] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [view, setView] = useState<"lista" | "kanban">("lista");
@@ -154,6 +156,10 @@ export default function LeadsPage() {
           leads={filteredLeads}
           onLeadClick={handleLeadClick}
           onDelete={deleteLead}
+          onConvertToClient={(lead) => {
+            convertFromLead(lead);
+            alert(`${lead.name} foi convertido(a) em cliente com sucesso!`);
+          }}
         />
       ) : (
         <LeadKanban

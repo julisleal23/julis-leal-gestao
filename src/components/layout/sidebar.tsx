@@ -16,6 +16,7 @@ import {
   PackageCheck,
   Briefcase,
   FolderOpen,
+  BarChart3,
   Settings,
   Menu,
   X,
@@ -35,6 +36,7 @@ const navigation = [
   { name: "Equipe", href: "/equipe", icon: Briefcase },
   { name: "Arquivos", href: "/arquivos", icon: FolderOpen },
   { name: "Entregas", href: "/entregas", icon: PackageCheck },
+  { name: "Relatórios", href: "/relatorios", icon: BarChart3 },
 ];
 
 const bottomNavigation = [

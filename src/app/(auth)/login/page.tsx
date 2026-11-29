@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -9,6 +9,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [year, setYear] = useState<number | null>(null);
+
+  useEffect(() => { setYear(new Date().getFullYear()); }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -78,11 +81,26 @@ export default function LoginPage() {
           >
             {loading ? "Entrando..." : "Entrar"}
           </Button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              className="text-sm text-brand-600 hover:text-brand-700 font-medium"
+              onClick={() => alert("A recuperação de senha será habilitada após conectar o Supabase Auth.")}
+            >
+              Esqueceu a senha?
+            </button>
+          </div>
         </form>
 
-        <p className="mt-6 text-center text-xs text-neutral-400">
-          Julis Leal Fotografia
-        </p>
+        <div className="mt-8 text-center">
+          <p className="text-xs text-neutral-400">
+            Julis Leal Fotografia {year ? `© ${year}` : ""}
+          </p>
+          <p className="mt-1 text-[10px] text-neutral-300">
+            Sistema de gestão empresarial
+          </p>
+        </div>
       </div>
     </div>
   );
