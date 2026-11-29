@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getCalendarClient } from "@/lib/google-calendar";
+import { getCalendarClient, SYSTEM_CALENDAR_NAME } from "@/lib/google-calendar";
 
 export async function GET() {
   try {
@@ -26,11 +26,18 @@ export async function GET() {
     const tokens = JSON.parse(data.value);
     const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
 
-    const { data: calendarList } = await calendar.calendarList.list({ maxResults: 1 });
+    const { data: calendarList } = await calendar.calendarList.list();
+    const systemCal = calendarList?.items?.find(
+      (cal) => cal.summary === SYSTEM_CALENDAR_NAME
+    );
+
+    const primaryCal = calendarList?.items?.find((cal) => cal.primary);
 
     return NextResponse.json({
       connected: true,
-      email: calendarList?.items?.[0]?.id || null,
+      email: primaryCal?.id || null,
+      calendarName: systemCal ? SYSTEM_CALENDAR_NAME : null,
+      calendarCreated: !!systemCal,
     });
   } catch {
     return NextResponse.json({ connected: false, reason: "token_expired" });

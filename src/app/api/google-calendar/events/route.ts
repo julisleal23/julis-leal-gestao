@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getCalendarClient, CATEGORY_COLOR_MAP } from "@/lib/google-calendar";
+import {
+  getCalendarClient,
+  getOrCreateSystemCalendar,
+  isSystemEvent,
+  CATEGORY_COLOR_MAP,
+  SYSTEM_SOURCE_TAG,
+} from "@/lib/google-calendar";
 
 function getSupabaseAdmin() {
   return createClient(
@@ -29,12 +35,13 @@ export async function GET(request: NextRequest) {
     }
 
     const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
+    const calendarId = await getOrCreateSystemCalendar(calendar);
 
     const timeMin = request.nextUrl.searchParams.get("timeMin") || new Date().toISOString();
     const timeMax = request.nextUrl.searchParams.get("timeMax");
 
     const params: Record<string, unknown> = {
-      calendarId: "primary",
+      calendarId,
       timeMin,
       maxResults: 100,
       singleEvents: true,
@@ -55,6 +62,7 @@ export async function GET(request: NextRequest) {
       color: null,
       google_event_id: event.id,
       synced: true,
+      owned: isSystemEvent(event),
     }));
 
     return NextResponse.json({ events, synced: true });
@@ -72,6 +80,7 @@ export async function POST(request: NextRequest) {
     }
 
     const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
+    const calendarId = await getOrCreateSystemCalendar(calendar);
     const body = await request.json();
 
     const event = {
@@ -85,12 +94,12 @@ export async function POST(request: NextRequest) {
         : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: "America/Sao_Paulo" },
       colorId: CATEGORY_COLOR_MAP[body.category] || CATEGORY_COLOR_MAP.outro,
       extendedProperties: {
-        private: { category: body.category || "outro", source: "julis-leal-gestao" },
+        private: { category: body.category || "outro", source: SYSTEM_SOURCE_TAG },
       },
     };
 
     const { data } = await calendar.events.insert({
-      calendarId: "primary",
+      calendarId,
       requestBody: event,
     });
 
@@ -113,16 +122,23 @@ export async function DELETE(request: NextRequest) {
     }
 
     const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
+    const calendarId = await getOrCreateSystemCalendar(calendar);
     const eventId = request.nextUrl.searchParams.get("eventId");
 
     if (!eventId) {
       return NextResponse.json({ error: "eventId obrigatório" }, { status: 400 });
     }
 
-    await calendar.events.delete({
-      calendarId: "primary",
-      eventId,
-    });
+    const { data: event } = await calendar.events.get({ calendarId, eventId });
+
+    if (!isSystemEvent(event)) {
+      return NextResponse.json(
+        { error: "Este evento não foi criado pelo sistema e não pode ser excluído por aqui." },
+        { status: 403 }
+      );
+    }
+
+    await calendar.events.delete({ calendarId, eventId });
 
     return NextResponse.json({ deleted: true });
   } catch (error) {
