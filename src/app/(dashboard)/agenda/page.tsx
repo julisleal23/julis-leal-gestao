@@ -74,7 +74,7 @@ export default function AgendaPage() {
   }));
 
   async function handleAddEvent(data: Parameters<typeof addEntry>[0]) {
-    const local = addEntry(data);
+    const local = await addEntry(data);
 
     if (gcal.status.connected) {
       const result = await gcal.createEvent({

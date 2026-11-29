@@ -1,15 +1,8 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { CalendarEntry } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface CreateCalendarEntryData {
   title: string;
@@ -25,41 +18,76 @@ export interface CreateCalendarEntryData {
 
 export function useCalendar() {
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [currentMonth, setCurrentMonth] = useState({ year: 2026, month: 0 });
+
+  const supabase = createClient();
 
   useEffect(() => {
     const d = new Date();
     setCurrentMonth({ year: d.getFullYear(), month: d.getMonth() });
   }, []);
 
-  const addEntry = useCallback((data: CreateCalendarEntryData) => {
-    const entry: CalendarEntry = {
-      id: generateId(),
-      title: data.title,
-      description: data.description || null,
-      category: data.category,
-      start_date: data.start_date,
-      end_date: data.end_date || null,
-      all_day: data.all_day ?? true,
-      wedding_id: data.wedding_id || null,
-      assigned_to: data.assigned_to || null,
-      color: data.color || null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setEntries((prev) => [...prev, entry]);
-    return entry;
-  }, []);
+  const fetchEntries = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("calendar_entries")
+      .select("*")
+      .order("start_date", { ascending: true });
 
-  const updateEntry = useCallback((id: string, data: Partial<CalendarEntry>) => {
-    setEntries((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, ...data, updated_at: now() } : e))
-    );
-  }, []);
+    if (!error && data) {
+      setEntries(data as CalendarEntry[]);
+    }
+    setLoading(false);
+  }, [supabase]);
 
-  const deleteEntry = useCallback((id: string) => {
-    setEntries((prev) => prev.filter((e) => e.id !== id));
-  }, []);
+  useEffect(() => {
+    fetchEntries();
+  }, [fetchEntries]);
+
+  const addEntry = useCallback(async (data: CreateCalendarEntryData) => {
+    const { data: entry, error } = await supabase
+      .from("calendar_entries")
+      .insert({
+        title: data.title,
+        description: data.description || null,
+        category: data.category,
+        start_date: data.start_date,
+        end_date: data.end_date || null,
+        all_day: data.all_day ?? true,
+        wedding_id: data.wedding_id || null,
+        assigned_to: data.assigned_to || null,
+        color: data.color || null,
+      })
+      .select()
+      .single();
+
+    if (!error && entry) {
+      setEntries((prev) => [...prev, entry as CalendarEntry]);
+      return entry as CalendarEntry;
+    }
+    return null;
+  }, [supabase]);
+
+  const updateEntry = useCallback(async (id: string, data: Partial<CalendarEntry>) => {
+    const { error } = await supabase
+      .from("calendar_entries")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, ...data, updated_at: new Date().toISOString() } : e))
+      );
+    }
+  }, [supabase]);
+
+  const deleteEntry = useCallback(async (id: string) => {
+    const { error } = await supabase.from("calendar_entries").delete().eq("id", id);
+    if (!error) {
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+    }
+  }, [supabase]);
 
   const calendarDays = useMemo(() => {
     const { year, month } = currentMonth;
@@ -128,6 +156,7 @@ export function useCalendar() {
 
   return {
     entries,
+    loading,
     calendarDays,
     currentMonth,
     monthLabel,
@@ -136,5 +165,6 @@ export function useCalendar() {
     addEntry,
     updateEntry,
     deleteEntry,
+    refetch: fetchEntries,
   };
 }

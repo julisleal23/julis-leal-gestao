@@ -1,15 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { Professional } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface CreateProfessionalData {
   name: string;
@@ -23,36 +16,71 @@ export interface CreateProfessionalData {
 
 export function useTeam() {
   const [professionals, setProfessionals] = useState<Professional[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addProfessional = useCallback((data: CreateProfessionalData) => {
-    const prof: Professional = {
-      id: generateId(),
-      name: data.name,
-      phone: data.phone || null,
-      email: data.email || null,
-      role: data.role,
-      specialty: data.specialty || null,
-      rate: data.rate || null,
-      active: true,
-      notes: data.notes || null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setProfessionals((prev) => [prof, ...prev]);
-    return prof;
-  }, []);
+  const supabase = createClient();
 
-  const updateProfessional = useCallback((id: string, data: Partial<Professional>) => {
-    setProfessionals((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, ...data, updated_at: now() } : p
-      )
-    );
-  }, []);
+  const fetchProfessionals = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("professionals")
+      .select("*")
+      .order("name", { ascending: true });
 
-  const deleteProfessional = useCallback((id: string) => {
-    setProfessionals((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+    if (!error && data) {
+      setProfessionals(data as Professional[]);
+    }
+    setLoading(false);
+  }, [supabase]);
 
-  return { professionals, addProfessional, updateProfessional, deleteProfessional };
+  useEffect(() => {
+    fetchProfessionals();
+  }, [fetchProfessionals]);
+
+  const addProfessional = useCallback(async (data: CreateProfessionalData) => {
+    const { data: prof, error } = await supabase
+      .from("professionals")
+      .insert({
+        name: data.name,
+        phone: data.phone || null,
+        email: data.email || null,
+        role: data.role,
+        specialty: data.specialty || null,
+        rate: data.rate || null,
+        active: true,
+        notes: data.notes || null,
+      })
+      .select()
+      .single();
+
+    if (!error && prof) {
+      setProfessionals((prev) => [prof as Professional, ...prev]);
+      return prof as Professional;
+    }
+    return null;
+  }, [supabase]);
+
+  const updateProfessional = useCallback(async (id: string, data: Partial<Professional>) => {
+    const { error } = await supabase
+      .from("professionals")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setProfessionals((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, ...data, updated_at: new Date().toISOString() } : p
+        )
+      );
+    }
+  }, [supabase]);
+
+  const deleteProfessional = useCallback(async (id: string) => {
+    const { error } = await supabase.from("professionals").delete().eq("id", id);
+    if (!error) {
+      setProfessionals((prev) => prev.filter((p) => p.id !== id));
+    }
+  }, [supabase]);
+
+  return { professionals, loading, addProfessional, updateProfessional, deleteProfessional, refetch: fetchProfessionals };
 }

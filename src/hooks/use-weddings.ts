@@ -1,15 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { Wedding } from "@/types/database";
-
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
-function now(): string {
-  return new Date().toISOString();
-}
 
 export interface CreateWeddingData {
   partner1_id: string;
@@ -28,40 +21,75 @@ export interface CreateWeddingData {
 
 export function useWeddings() {
   const [weddings, setWeddings] = useState<Wedding[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addWedding = useCallback((data: CreateWeddingData) => {
-    const wedding: Wedding = {
-      id: generateId(),
-      partner1_id: data.partner1_id,
-      partner2_id: data.partner2_id || null,
-      date: data.date,
-      ceremony_time: data.ceremony_time || null,
-      ceremony_venue: data.ceremony_venue || null,
-      ceremony_address: data.ceremony_address || null,
-      reception_venue: data.reception_venue || null,
-      reception_address: data.reception_address || null,
-      guest_count: data.guest_count || null,
-      style: data.style || null,
-      wedding_planner: data.wedding_planner || null,
-      notes: data.notes || null,
-      created_at: now(),
-      updated_at: now(),
-    };
-    setWeddings((prev) => [wedding, ...prev]);
-    return wedding;
-  }, []);
+  const supabase = createClient();
 
-  const updateWedding = useCallback((id: string, data: Partial<Wedding>) => {
-    setWeddings((prev) =>
-      prev.map((w) =>
-        w.id === id ? { ...w, ...data, updated_at: now() } : w
-      )
-    );
-  }, []);
+  const fetchWeddings = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("weddings")
+      .select("*")
+      .order("date", { ascending: false });
 
-  const deleteWedding = useCallback((id: string) => {
-    setWeddings((prev) => prev.filter((w) => w.id !== id));
-  }, []);
+    if (!error && data) {
+      setWeddings(data as Wedding[]);
+    }
+    setLoading(false);
+  }, [supabase]);
 
-  return { weddings, addWedding, updateWedding, deleteWedding };
+  useEffect(() => {
+    fetchWeddings();
+  }, [fetchWeddings]);
+
+  const addWedding = useCallback(async (data: CreateWeddingData) => {
+    const { data: wedding, error } = await supabase
+      .from("weddings")
+      .insert({
+        partner1_id: data.partner1_id,
+        partner2_id: data.partner2_id || null,
+        date: data.date,
+        ceremony_time: data.ceremony_time || null,
+        ceremony_venue: data.ceremony_venue || null,
+        ceremony_address: data.ceremony_address || null,
+        reception_venue: data.reception_venue || null,
+        reception_address: data.reception_address || null,
+        guest_count: data.guest_count || null,
+        style: data.style || null,
+        wedding_planner: data.wedding_planner || null,
+        notes: data.notes || null,
+      })
+      .select()
+      .single();
+
+    if (!error && wedding) {
+      setWeddings((prev) => [wedding as Wedding, ...prev]);
+      return wedding as Wedding;
+    }
+    return null;
+  }, [supabase]);
+
+  const updateWedding = useCallback(async (id: string, data: Partial<Wedding>) => {
+    const { error } = await supabase
+      .from("weddings")
+      .update({ ...data, updated_at: new Date().toISOString() })
+      .eq("id", id);
+
+    if (!error) {
+      setWeddings((prev) =>
+        prev.map((w) =>
+          w.id === id ? { ...w, ...data, updated_at: new Date().toISOString() } : w
+        )
+      );
+    }
+  }, [supabase]);
+
+  const deleteWedding = useCallback(async (id: string) => {
+    const { error } = await supabase.from("weddings").delete().eq("id", id);
+    if (!error) {
+      setWeddings((prev) => prev.filter((w) => w.id !== id));
+    }
+  }, [supabase]);
+
+  return { weddings, loading, addWedding, updateWedding, deleteWedding, refetch: fetchWeddings };
 }
