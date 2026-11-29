@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DELIVERY_ITEM_TYPES, type CreateDeliveryData } from "@/hooks/use-deliveries";
+import { useWeddings } from "@/hooks/use-weddings";
+import { formatDate } from "@/lib/utils";
 import { Plus, X } from "lucide-react";
 
 interface DeliveryFormProps {
@@ -14,6 +16,8 @@ interface DeliveryFormProps {
 }
 
 export function DeliveryForm({ onSubmit, onCancel }: DeliveryFormProps) {
+  const { weddings } = useWeddings();
+  const [selectedWeddingId, setSelectedWeddingId] = useState("");
   const [weddingLabel, setWeddingLabel] = useState("");
   const [trackingLink, setTrackingLink] = useState("");
   const [notes, setNotes] = useState("");
@@ -42,12 +46,12 @@ export function DeliveryForm({ onSubmit, onCancel }: DeliveryFormProps) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!weddingLabel.trim() || items.length === 0) return;
+    if (!selectedWeddingId || !weddingLabel.trim() || items.length === 0) return;
     onSubmit({
-      wedding_id: "placeholder",
+      wedding_id: selectedWeddingId,
       wedding_label: weddingLabel,
       status: "aguardando",
-      items: items.map((item) => ({ ...item, id: crypto.randomUUID(), type: item.type as "fotos" | "video" | "teaser" | "album" | "filme" | "highlights" | "making_of" })),
+      items: items.map((item) => ({ ...item, id: "", type: item.type as "fotos" | "video" | "teaser" | "album" | "filme" | "highlights" | "making_of" })),
       delivery_date: deliveryDate || null,
       tracking_link: trackingLink,
       notes,
@@ -56,15 +60,36 @@ export function DeliveryForm({ onSubmit, onCancel }: DeliveryFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <Input
-        id="wedding_label"
-        name="wedding_label"
-        label="Casamento / Evento *"
-        placeholder="Ex: Maria & João"
-        value={weddingLabel}
-        onChange={(e) => setWeddingLabel(e.target.value)}
-        required
-      />
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-neutral-700">Casamento / Evento *</label>
+        {weddings.length > 0 && (
+          <select
+            value={selectedWeddingId}
+            onChange={(e) => {
+              setSelectedWeddingId(e.target.value);
+              const w = weddings.find((w) => w.id === e.target.value);
+              if (w) setWeddingLabel(w.ceremony_venue || `Casamento ${formatDate(w.date)}`);
+            }}
+            className="mb-2 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Selecionar casamento cadastrado...</option>
+            {weddings.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.ceremony_venue || "Casamento"} — {w.date ? formatDate(w.date) : "Sem data"}
+              </option>
+            ))}
+          </select>
+        )}
+        <Input
+          id="wedding_label"
+          name="wedding_label"
+          label=""
+          placeholder="Ou digite o nome do evento"
+          value={weddingLabel}
+          onChange={(e) => setWeddingLabel(e.target.value)}
+          required
+        />
+      </div>
 
       <Input
         id="delivery_date"
@@ -154,7 +179,7 @@ export function DeliveryForm({ onSubmit, onCancel }: DeliveryFormProps) {
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={!weddingLabel.trim() || items.length === 0}>
+        <Button type="submit" disabled={!selectedWeddingId || !weddingLabel.trim() || items.length === 0}>
           Criar entrega
         </Button>
       </div>

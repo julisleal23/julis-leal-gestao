@@ -8,6 +8,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ContractEditor } from "@/components/contracts/contract-editor";
 import { useContracts } from "@/hooks/use-contracts";
+import { useClients } from "@/hooks/use-clients";
+import { useWeddings } from "@/hooks/use-weddings";
 import { CONTRACT_STATUS_OPTIONS, CONTRACT_STATUS_COLORS } from "@/lib/constants";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import {
@@ -22,9 +24,13 @@ function statusLabel(value: string) {
 
 export default function ContratosPage() {
   const { contracts, templates, addContract, updateStatus, deleteContract } = useContracts();
+  const { clients } = useClients();
+  const { weddings } = useWeddings();
   const [showEditor, setShowEditor] = useState(false);
   const [viewingContract, setViewingContract] = useState<Contract | null>(null);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [selectedClientId, setSelectedClientId] = useState("");
+  const [selectedWeddingId, setSelectedWeddingId] = useState("");
 
   return (
     <div className="space-y-5">
@@ -131,24 +137,57 @@ export default function ContratosPage() {
       {/* Editor de contrato com template */}
       <Modal
         open={showEditor}
-        onClose={() => setShowEditor(false)}
+        onClose={() => { setShowEditor(false); setSelectedClientId(""); setSelectedWeddingId(""); }}
         title="Gerar contrato"
         description={`Template: ${templates[0]?.name || "Padrão"}`}
         size="xl"
       >
+        <div className="mb-4 space-y-3 border-b border-neutral-100 pb-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">Cliente *</label>
+            <select
+              value={selectedClientId}
+              onChange={(e) => setSelectedClientId(e.target.value)}
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Selecione um cliente</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">Casamento</label>
+            <select
+              value={selectedWeddingId}
+              onChange={(e) => setSelectedWeddingId(e.target.value)}
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Selecione um casamento (opcional)</option>
+              {weddings.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.ceremony_venue || "Casamento"} — {w.date ? formatDate(w.date) : "Sem data"}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
         {templates[0] && (
           <ContractEditor
             template={templates[0]}
-            onCancel={() => setShowEditor(false)}
+            onCancel={() => { setShowEditor(false); setSelectedClientId(""); setSelectedWeddingId(""); }}
             onGenerate={(content, totalValue) => {
+              if (!selectedClientId || !selectedWeddingId) return;
               addContract({
-                client_id: "placeholder",
-                wedding_id: "placeholder",
+                client_id: selectedClientId,
+                wedding_id: selectedWeddingId,
                 template_id: templates[0].id,
                 content,
                 total_value: totalValue,
               });
               setShowEditor(false);
+              setSelectedClientId("");
+              setSelectedWeddingId("");
             }}
           />
         )}

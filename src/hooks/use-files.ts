@@ -247,6 +247,46 @@ export function useFiles() {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  const addExternalLink = useCallback(async (data: {
+    name: string;
+    url: string;
+    fileType?: FileItem["type"];
+    folderId?: string | null;
+  }) => {
+    const { data: row, error } = await supabase
+      .from("attachments")
+      .insert({
+        entity_type: "file",
+        entity_id: "00000000-0000-0000-0000-000000000000",
+        file_name: data.name,
+        file_url: data.url,
+        file_size: 0,
+        mime_type: "text/x-uri",
+        file_type: data.fileType || "other",
+        folder_id: data.folderId || null,
+      })
+      .select()
+      .single();
+
+    if (error || !row) {
+      console.error("External link error:", error);
+      return null;
+    }
+
+    const newFile: FileItem = {
+      id: row.id,
+      name: data.name,
+      type: data.fileType || "other",
+      size: 0,
+      folder: row.folder_id || "",
+      mime_type: "text/x-uri",
+      url: row.file_url,
+      uploaded_at: row.created_at,
+    };
+    setFiles((prev) => [newFile, ...prev]);
+    return newFile;
+  }, [supabase]);
+
   return {
     files,
     folders,
@@ -259,6 +299,7 @@ export function useFiles() {
     breadcrumbs,
     setCurrentFolder,
     uploadFile,
+    addExternalLink,
     deleteFile,
     getFileUrl,
     addFolder,

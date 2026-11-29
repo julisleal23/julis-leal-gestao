@@ -11,7 +11,7 @@ import { formatDate, cn } from "@/lib/utils";
 import {
   FolderOpen, Folder, FileText, Image, Film, File,
   Upload, Plus, Trash2, ChevronRight, ArrowLeft,
-  Download, Loader2,
+  Download, Loader2, Link, ExternalLink,
 } from "lucide-react";
 
 const FILE_TYPE_ICONS: Record<string, typeof FileText> = {
@@ -26,13 +26,17 @@ const FILE_TYPE_ICONS: Record<string, typeof FileText> = {
 export default function ArquivosPage() {
   const {
     currentFiles, currentSubfolders, currentFolder, currentFolderObj,
-    breadcrumbs, setCurrentFolder, uploadFile, deleteFile, getFileUrl,
+    breadcrumbs, setCurrentFolder, uploadFile, addExternalLink, deleteFile, getFileUrl,
     addFolder, deleteFolder, formatSize, uploading,
   } = useFiles();
 
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [showUpload, setShowUpload] = useState(false);
+  const [showLinkModal, setShowLinkModal] = useState(false);
+  const [linkName, setLinkName] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkType, setLinkType] = useState<"video" | "image" | "document" | "other">("video");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -58,6 +62,25 @@ export default function ArquivosPage() {
     if (e.dataTransfer.files.length > 0) {
       handleFiles(e.dataTransfer.files);
     }
+  }
+
+  function isExternalLink(file: { mime_type: string; size: number }) {
+    return file.mime_type === "text/x-uri" && file.size === 0;
+  }
+
+  async function handleSaveLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!linkName.trim() || !linkUrl.trim()) return;
+    await addExternalLink({
+      name: linkName.trim(),
+      url: linkUrl.trim(),
+      fileType: linkType,
+      folderId: currentFolder,
+    });
+    setLinkName("");
+    setLinkUrl("");
+    setLinkType("video");
+    setShowLinkModal(false);
   }
 
   async function handleDownload(file: { url: string; name: string }) {
@@ -123,6 +146,9 @@ export default function ArquivosPage() {
         <Button variant="outline" size="sm" onClick={() => setShowNewFolder(true)}>
           <Plus className="mr-1 h-4 w-4" /> Nova pasta
         </Button>
+        <Button variant="outline" size="sm" onClick={() => setShowLinkModal(true)}>
+          <Link className="mr-1 h-4 w-4" /> Salvar link externo
+        </Button>
       </div>
 
       {/* Drop zone overlay */}
@@ -181,28 +207,43 @@ export default function ArquivosPage() {
             <h3 className="mb-2 text-xs font-semibold uppercase text-neutral-400">Arquivos</h3>
             <div className="space-y-2">
               {currentFiles.map((file) => {
-                const Icon = FILE_TYPE_ICONS[file.type] || File;
+                const external = isExternalLink(file);
+                const Icon = external ? ExternalLink : (FILE_TYPE_ICONS[file.type] || File);
                 return (
                   <div
                     key={file.id}
                     className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-3 hover:shadow-sm transition-shadow"
                   >
-                    <Icon className="h-5 w-5 text-neutral-400 shrink-0" />
+                    <Icon className={cn("h-5 w-5 shrink-0", external ? "text-brand-500" : "text-neutral-400")} />
                     <div className="flex-1 min-w-0">
                       <p className="truncate text-sm font-medium text-neutral-900">{file.name}</p>
                       <p className="text-xs text-neutral-500">
-                        {formatSize(file.size)} &middot; {formatDate(file.uploaded_at.slice(0, 10))}
+                        {external ? (
+                          <span className="text-brand-600 truncate">{file.url}</span>
+                        ) : (
+                          <>{formatSize(file.size)} &middot; {formatDate(file.uploaded_at.slice(0, 10))}</>
+                        )}
                       </p>
                     </div>
                     <div className="flex items-center gap-1">
-                      {file.url && file.url !== "#" && (
+                      {external ? (
+                        <a
+                          href={file.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg p-1.5 text-neutral-400 hover:bg-blue-50 hover:text-blue-500"
+                          title="Abrir link externo"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      ) : file.url && file.url !== "#" ? (
                         <button
                           onClick={() => handleDownload(file)}
                           className="rounded-lg p-1.5 text-neutral-400 hover:bg-blue-50 hover:text-blue-500"
                         >
                           <Download className="h-4 w-4" />
                         </button>
-                      )}
+                      ) : null}
                       <button
                         onClick={() => deleteFile(file.id)}
                         className="rounded-lg p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-500"
@@ -312,6 +353,55 @@ export default function ArquivosPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal link externo */}
+      <Modal
+        open={showLinkModal}
+        onClose={() => setShowLinkModal(false)}
+        title="Salvar link externo"
+        description="Para arquivos grandes (vídeos de casamento, etc.) hospedados no Drive, Frame.io ou outro serviço"
+        size="sm"
+      >
+        <form onSubmit={handleSaveLink} className="space-y-4">
+          <Input
+            id="link_name"
+            name="link_name"
+            label="Nome do arquivo *"
+            placeholder="Ex: Vídeo Casamento Maria & João"
+            value={linkName}
+            onChange={(e) => setLinkName(e.target.value)}
+            required
+          />
+          <Input
+            id="link_url"
+            name="link_url"
+            label="URL do arquivo *"
+            placeholder="https://drive.google.com/... ou https://app.frame.io/..."
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            required
+          />
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-neutral-700">Tipo</label>
+            <select
+              value={linkType}
+              onChange={(e) => setLinkType(e.target.value as typeof linkType)}
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="video">Video</option>
+              <option value="image">Imagem</option>
+              <option value="document">Documento</option>
+              <option value="other">Outro</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="outline" onClick={() => setShowLinkModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Salvar link</Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
