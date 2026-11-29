@@ -20,8 +20,10 @@ import {
   Settings,
   Menu,
   X,
+  LogOut,
 } from "lucide-react";
 import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -93,7 +95,7 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="border-t border-neutral-800 px-3 py-3">
+      <div className="border-t border-neutral-800 px-3 py-3 space-y-0.5">
         {bottomNavigation.map((item) => {
           const active = isActive(item.href);
           return (
@@ -113,6 +115,17 @@ export function Sidebar() {
             </Link>
           );
         })}
+        <button
+          onClick={async () => {
+            const supabase = createClient();
+            await supabase.auth.signOut();
+            window.location.href = "/login";
+          }}
+          className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200 transition-colors"
+        >
+          <LogOut className="h-[18px] w-[18px] shrink-0 text-neutral-500 group-hover:text-neutral-300" />
+          Sair
+        </button>
       </div>
     </>
   );

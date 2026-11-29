@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -13,17 +14,59 @@ export default function LoginPage() {
 
   useEffect(() => { setYear(new Date().getFullYear()); }, []);
 
+  const [resetSent, setResetSent] = useState(false);
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      // TODO: integrate with Supabase Auth
-      // For now, redirect to dashboard for development
+      const supabase = createClient();
+      const { error: authError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (authError) {
+        if (authError.message.includes("Invalid login")) {
+          setError("E-mail ou senha incorretos.");
+        } else {
+          setError(authError.message);
+        }
+        return;
+      }
+
       window.location.href = "/";
     } catch {
-      setError("Erro ao fazer login. Verifique suas credenciais.");
+      setError("Erro ao fazer login. Tente novamente.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResetPassword() {
+    if (!email) {
+      setError("Digite seu e-mail para recuperar a senha.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/login`,
+      });
+
+      if (resetError) {
+        setError(resetError.message);
+        return;
+      }
+
+      setResetSent(true);
+    } catch {
+      setError("Erro ao enviar e-mail de recuperação.");
     } finally {
       setLoading(false);
     }
@@ -73,6 +116,14 @@ export default function LoginPage() {
             </div>
           )}
 
+          {resetSent && (
+            <div className="rounded-lg bg-green-50 border border-green-200 px-4 py-3">
+              <p className="text-sm text-green-700">
+                E-mail de recuperação enviado! Verifique sua caixa de entrada.
+              </p>
+            </div>
+          )}
+
           <Button
             type="submit"
             disabled={loading}
@@ -86,7 +137,7 @@ export default function LoginPage() {
             <button
               type="button"
               className="text-sm text-brand-600 hover:text-brand-700 font-medium"
-              onClick={() => alert("A recuperação de senha será habilitada após conectar o Supabase Auth.")}
+              onClick={handleResetPassword}
             >
               Esqueceu a senha?
             </button>
