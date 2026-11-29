@@ -260,6 +260,25 @@ export interface ProductionJob {
   updated_at: string;
 }
 
+export type WhatsAppMessageDirection = "incoming" | "outgoing";
+export type WhatsAppMessageStatus = "received" | "sent" | "delivered" | "read" | "failed";
+
+export interface WhatsAppMessage {
+  id: string;
+  wamid: string | null;
+  phone: string;
+  direction: WhatsAppMessageDirection;
+  body: string;
+  media_type: string | null;
+  media_url: string | null;
+  status: WhatsAppMessageStatus;
+  lead_id: string | null;
+  client_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AuditLog {
   id: string;
   user_id: string;

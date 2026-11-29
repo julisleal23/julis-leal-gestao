@@ -21,6 +21,7 @@ import {
   Menu,
   X,
   LogOut,
+  MessageCircle,
 } from "lucide-react";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -38,6 +39,7 @@ const navigation = [
   { name: "Equipe", href: "/equipe", icon: Briefcase },
   { name: "Arquivos", href: "/arquivos", icon: FolderOpen },
   { name: "Entregas", href: "/entregas", icon: PackageCheck },
+  { name: "WhatsApp", href: "/whatsapp", icon: MessageCircle },
   { name: "Relatórios", href: "/relatorios", icon: BarChart3 },
 ];
 
