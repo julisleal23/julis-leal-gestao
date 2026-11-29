@@ -4,8 +4,10 @@ import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
 import { ClientForm } from "@/components/clients/client-form";
 import { ClientTable } from "@/components/clients/client-table";
+import { ResponseSuggestions } from "@/components/ai/response-suggestions";
 import { useClients } from "@/hooks/use-clients";
 import { UserCheck, Search } from "lucide-react";
 import type { Client } from "@/types/database";
@@ -15,6 +17,7 @@ export default function ClientesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [search, setSearch] = useState("");
+  const [viewingClient, setViewingClient] = useState<Client | null>(null);
 
   const filteredClients = useMemo(() => {
     if (!search) return clients;
@@ -31,8 +34,7 @@ export default function ClientesPage() {
   }, [clients, search]);
 
   function handleClientClick(client: Client) {
-    setEditingClient(client);
-    setShowForm(true);
+    setViewingClient(client);
   }
 
   function handleCloseForm() {
@@ -99,6 +101,77 @@ export default function ClientesPage() {
             handleCloseForm();
           }}
         />
+      </Modal>
+
+      {/* Modal de detalhes + assistente IA */}
+      <Modal
+        open={!!viewingClient}
+        onClose={() => setViewingClient(null)}
+        title={viewingClient?.name || "Cliente"}
+        description={viewingClient?.city ? `${viewingClient.city}${viewingClient.state ? ` - ${viewingClient.state}` : ""}` : ""}
+        size="lg"
+      >
+        {viewingClient && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              {viewingClient.phone && (
+                <div>
+                  <span className="text-neutral-500">Telefone:</span>{" "}
+                  <span className="font-medium">{viewingClient.phone}</span>
+                </div>
+              )}
+              {viewingClient.whatsapp && (
+                <div>
+                  <span className="text-neutral-500">WhatsApp:</span>{" "}
+                  <span className="font-medium">{viewingClient.whatsapp}</span>
+                </div>
+              )}
+              {viewingClient.email && (
+                <div>
+                  <span className="text-neutral-500">Email:</span>{" "}
+                  <span className="font-medium">{viewingClient.email}</span>
+                </div>
+              )}
+              {viewingClient.instagram && (
+                <div>
+                  <span className="text-neutral-500">Instagram:</span>{" "}
+                  <span className="font-medium">{viewingClient.instagram}</span>
+                </div>
+              )}
+            </div>
+
+            {viewingClient.notes && (
+              <div className="text-sm">
+                <span className="text-neutral-500">Observações:</span>
+                <p className="mt-1 text-neutral-700">{viewingClient.notes}</p>
+              </div>
+            )}
+
+            <div className="flex gap-2 border-t border-neutral-100 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditingClient(viewingClient);
+                  setShowForm(true);
+                  setViewingClient(null);
+                }}
+              >
+                Editar cliente
+              </Button>
+            </div>
+
+            <div className="border-t border-neutral-100 pt-4">
+              <ResponseSuggestions
+                context={{
+                  name: viewingClient.name,
+                  notes: viewingClient.notes || undefined,
+                }}
+              />
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

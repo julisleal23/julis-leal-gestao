@@ -4,18 +4,22 @@ import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { LeadForm } from "@/components/leads/lead-form";
 import { LeadTable } from "@/components/leads/lead-table";
 import { LeadKanban } from "@/components/leads/lead-kanban";
+import { ResponseSuggestions } from "@/components/ai/response-suggestions";
 import { useLeads } from "@/hooks/use-leads";
 import { useClients } from "@/hooks/use-clients";
 import {
   LEAD_STATUS_OPTIONS,
   LEAD_ORIGIN_OPTIONS,
+  SERVICE_TYPE_OPTIONS,
 } from "@/lib/constants";
+import { formatDate, formatCurrency } from "@/lib/utils";
 import { Users, Search, Filter } from "lucide-react";
 import type { Lead } from "@/types/database";
 
@@ -29,6 +33,7 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [originFilter, setOriginFilter] = useState("");
   const [showFilters, setShowFilters] = useState(false);
+  const [viewingLead, setViewingLead] = useState<Lead | null>(null);
 
   const filteredLeads = useMemo(() => {
     return leads.filter((lead) => {
@@ -48,8 +53,7 @@ export default function LeadsPage() {
   }, [leads, search, statusFilter, originFilter]);
 
   function handleLeadClick(lead: Lead) {
-    setEditingLead(lead);
-    setShowForm(true);
+    setViewingLead(lead);
   }
 
   function handleCloseForm() {
@@ -193,6 +197,101 @@ export default function LeadsPage() {
             handleCloseForm();
           }}
         />
+      </Modal>
+
+      {/* Modal de detalhes + assistente IA */}
+      <Modal
+        open={!!viewingLead}
+        onClose={() => setViewingLead(null)}
+        title={viewingLead?.name || "Lead"}
+        description={
+          viewingLead
+            ? `${LEAD_STATUS_OPTIONS.find((s) => s.value === viewingLead.status)?.label || viewingLead.status} · ${LEAD_ORIGIN_OPTIONS.find((o) => o.value === viewingLead.origin)?.label || viewingLead.origin}`
+            : ""
+        }
+        size="lg"
+      >
+        {viewingLead && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              {viewingLead.phone && (
+                <div>
+                  <span className="text-neutral-500">Telefone:</span>{" "}
+                  <span className="font-medium">{viewingLead.phone}</span>
+                </div>
+              )}
+              {viewingLead.whatsapp && (
+                <div>
+                  <span className="text-neutral-500">WhatsApp:</span>{" "}
+                  <span className="font-medium">{viewingLead.whatsapp}</span>
+                </div>
+              )}
+              {viewingLead.email && (
+                <div>
+                  <span className="text-neutral-500">Email:</span>{" "}
+                  <span className="font-medium">{viewingLead.email}</span>
+                </div>
+              )}
+              {viewingLead.service_interest && (
+                <div>
+                  <span className="text-neutral-500">Interesse:</span>{" "}
+                  <span className="font-medium">
+                    {SERVICE_TYPE_OPTIONS.find((s) => s.value === viewingLead.service_interest)?.label || viewingLead.service_interest}
+                  </span>
+                </div>
+              )}
+              {viewingLead.wedding_date && (
+                <div>
+                  <span className="text-neutral-500">Data do evento:</span>{" "}
+                  <span className="font-medium">{formatDate(viewingLead.wedding_date)}</span>
+                </div>
+              )}
+              {viewingLead.estimated_value && (
+                <div>
+                  <span className="text-neutral-500">Valor estimado:</span>{" "}
+                  <span className="font-medium">{formatCurrency(viewingLead.estimated_value)}</span>
+                </div>
+              )}
+            </div>
+
+            {viewingLead.notes && (
+              <div className="text-sm">
+                <span className="text-neutral-500">Observações:</span>
+                <p className="mt-1 text-neutral-700">{viewingLead.notes}</p>
+              </div>
+            )}
+
+            <div className="flex gap-2 border-t border-neutral-100 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditingLead(viewingLead);
+                  setShowForm(true);
+                  setViewingLead(null);
+                }}
+              >
+                Editar lead
+              </Button>
+            </div>
+
+            <div className="border-t border-neutral-100 pt-4">
+              <ResponseSuggestions
+                context={{
+                  name: viewingLead.name,
+                  status: LEAD_STATUS_OPTIONS.find((s) => s.value === viewingLead.status)?.label,
+                  eventType: SERVICE_TYPE_OPTIONS.find((s) => s.value === viewingLead.service_interest)?.label,
+                  eventDate: viewingLead.wedding_date || undefined,
+                  venue: viewingLead.wedding_venue || undefined,
+                  estimatedValue: viewingLead.estimated_value || undefined,
+                  notes: viewingLead.notes || undefined,
+                  origin: LEAD_ORIGIN_OPTIONS.find((o) => o.value === viewingLead.origin)?.label,
+                }}
+              />
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
