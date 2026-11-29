@@ -1,99 +1,94 @@
 "use client";
 
+import { useState, useEffect, useMemo } from "react";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
-  Users,
-  Heart,
-  FileText,
-  FileSignature,
-  DollarSign,
-  Calendar,
-  Clock,
-  AlertTriangle,
-  TrendingUp,
-  Camera,
+  Users, Heart, FileText, FileSignature, DollarSign,
+  Calendar, Clock, AlertTriangle, TrendingUp, Camera,
 } from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import { useLeads } from "@/hooks/use-leads";
+import { useWeddings } from "@/hooks/use-weddings";
+import { useProposals } from "@/hooks/use-proposals";
+import { useContracts } from "@/hooks/use-contracts";
+import { useFinanceiro } from "@/hooks/use-financeiro";
+import { useCalendar } from "@/hooks/use-calendar";
+import { useProduction } from "@/hooks/use-production";
+import { useDeliveries } from "@/hooks/use-deliveries";
 
 export default function DashboardPage() {
+  const { leads } = useLeads();
+  const { weddings } = useWeddings();
+  const { proposals } = useProposals();
+  const { contracts } = useContracts();
+  const { installments, summary: finSummary } = useFinanceiro();
+  const { entries } = useCalendar();
+  const { jobs } = useProduction();
+  const { summary: deliverySummary } = useDeliveries();
+
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    setToday(new Date().toISOString().slice(0, 10));
+  }, []);
+
+  const monthPrefix = today.slice(0, 7);
+
+  const activeLeads = leads.filter((l) => l.status !== "perdido" && l.status !== "fechado").length;
+  const futureWeddings = today ? weddings.filter((w) => w.date >= today).length : 0;
+  const pendingProposals = proposals.filter((p) => p.status === "enviada").length;
+  const signedContracts = contracts.filter((c) => c.status === "assinado").length;
+  const pendingDeliveries = deliverySummary.total - deliverySummary.entregue;
+
+  const upcomingEntries = useMemo(() => {
+    if (!today) return [];
+    return entries
+      .filter((e) => e.start_date.slice(0, 10) >= today)
+      .sort((a, b) => a.start_date.localeCompare(b.start_date))
+      .slice(0, 5);
+  }, [entries, today]);
+
+  const recentLeads = useMemo(
+    () => [...leads].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5),
+    [leads]
+  );
+
+  const upcomingInstallments = useMemo(() => {
+    if (!today) return [];
+    return installments
+      .filter((i) => i.payment_status === "pendente" && i.due_date >= today)
+      .sort((a, b) => a.due_date.localeCompare(b.due_date))
+      .slice(0, 5);
+  }, [installments, today]);
+
+  const activeJobs = useMemo(
+    () => jobs.filter((j) => j.stage !== "encerrado" && j.stage !== "entrega").slice(0, 5),
+    [jobs]
+  );
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-neutral-900">Dashboard</h1>
-        <p className="text-sm text-neutral-500 mt-1">
-          Visão geral da empresa
-        </p>
+        <p className="text-sm text-neutral-500 mt-1">Visão geral da empresa</p>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title="Leads ativos"
-          value="0"
-          description="este mês"
-          icon={Users}
-          color="brand"
-        />
-        <StatCard
-          title="Casamentos futuros"
-          value="0"
-          description="agendados"
-          icon={Heart}
-          color="emerald"
-        />
-        <StatCard
-          title="Propostas enviadas"
-          value="0"
-          description="aguardando resposta"
-          icon={FileText}
-          color="amber"
-        />
-        <StatCard
-          title="Receita do mês"
-          value={formatCurrency(0)}
-          description="recebido"
-          icon={DollarSign}
-          color="sky"
-        />
+        <StatCard title="Leads ativos" value={String(activeLeads)} description="em andamento" icon={Users} color="brand" />
+        <StatCard title="Casamentos futuros" value={String(futureWeddings)} description="agendados" icon={Heart} color="emerald" />
+        <StatCard title="Propostas enviadas" value={String(pendingProposals)} description="aguardando resposta" icon={FileText} color="amber" />
+        <StatCard title="Receita do mês" value={formatCurrency(finSummary.monthRevenue)} description="recebido" icon={DollarSign} color="sky" />
       </div>
 
-      {/* Second row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title="Contratos assinados"
-          value="0"
-          description="no ano"
-          icon={FileSignature}
-          color="emerald"
-        />
-        <StatCard
-          title="Entregas pendentes"
-          value="0"
-          description="em andamento"
-          icon={Camera}
-          color="amber"
-        />
-        <StatCard
-          title="Contas a receber"
-          value={formatCurrency(0)}
-          description="previsto"
-          icon={TrendingUp}
-          color="brand"
-        />
-        <StatCard
-          title="Contas vencidas"
-          value={formatCurrency(0)}
-          description="em atraso"
-          icon={AlertTriangle}
-          color="red"
-        />
+        <StatCard title="Contratos assinados" value={String(signedContracts)} description="total" icon={FileSignature} color="emerald" />
+        <StatCard title="Entregas pendentes" value={String(pendingDeliveries)} description="em andamento" icon={Camera} color="amber" />
+        <StatCard title="Contas a receber" value={formatCurrency(finSummary.totalReceivable)} description="previsto" icon={TrendingUp} color="brand" />
+        <StatCard title="Contas vencidas" value={formatCurrency(finSummary.overdue)} description="em atraso" icon={AlertTriangle} color="red" />
       </div>
 
-      {/* Content area */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Próximos compromissos */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -102,19 +97,27 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Calendar className="h-10 w-10 text-neutral-300 mb-3" />
-              <p className="text-sm text-neutral-500">
-                Nenhum compromisso agendado
-              </p>
-              <p className="text-xs text-neutral-400 mt-1">
-                Eventos e reuniões aparecerão aqui
-              </p>
-            </div>
+            {upcomingEntries.length > 0 ? (
+              <div className="space-y-3">
+                {upcomingEntries.map((e) => (
+                  <div key={e.id} className="flex items-center justify-between rounded-lg border border-neutral-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">{e.title}</p>
+                      <p className="text-xs text-neutral-500">{e.category}</p>
+                    </div>
+                    <Badge variant="info">{formatDate(e.start_date.slice(0, 10))}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <Calendar className="h-10 w-10 text-neutral-300 mb-3" />
+                <p className="text-sm text-neutral-500">Nenhum compromisso agendado</p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        {/* Leads recentes */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -123,19 +126,27 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Users className="h-10 w-10 text-neutral-300 mb-3" />
-              <p className="text-sm text-neutral-500">
-                Nenhum lead cadastrado
-              </p>
-              <p className="text-xs text-neutral-400 mt-1">
-                Novos leads aparecerão aqui
-              </p>
-            </div>
+            {recentLeads.length > 0 ? (
+              <div className="space-y-3">
+                {recentLeads.map((l) => (
+                  <div key={l.id} className="flex items-center justify-between rounded-lg border border-neutral-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">{l.name}</p>
+                      <p className="text-xs text-neutral-500">{l.origin || "Sem origem"}</p>
+                    </div>
+                    <Badge variant="info">{l.status}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <Users className="h-10 w-10 text-neutral-300 mb-3" />
+                <p className="text-sm text-neutral-500">Nenhum lead cadastrado</p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        {/* Parcelas próximas */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -144,19 +155,27 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <DollarSign className="h-10 w-10 text-neutral-300 mb-3" />
-              <p className="text-sm text-neutral-500">
-                Nenhuma parcela próxima
-              </p>
-              <p className="text-xs text-neutral-400 mt-1">
-                Parcelas com vencimento próximo aparecerão aqui
-              </p>
-            </div>
+            {upcomingInstallments.length > 0 ? (
+              <div className="space-y-3">
+                {upcomingInstallments.map((i) => (
+                  <div key={i.id} className="flex items-center justify-between rounded-lg border border-neutral-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">Parcela {i.number}</p>
+                      <p className="text-xs text-neutral-500">{formatCurrency(Number(i.amount))}</p>
+                    </div>
+                    <Badge variant="warning">{formatDate(i.due_date)}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <DollarSign className="h-10 w-10 text-neutral-300 mb-3" />
+                <p className="text-sm text-neutral-500">Nenhuma parcela próxima</p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        {/* Produção em andamento */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -165,15 +184,24 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Camera className="h-10 w-10 text-neutral-300 mb-3" />
-              <p className="text-sm text-neutral-500">
-                Nenhuma produção em andamento
-              </p>
-              <p className="text-xs text-neutral-400 mt-1">
-                O status das produções aparecerá aqui
-              </p>
-            </div>
+            {activeJobs.length > 0 ? (
+              <div className="space-y-3">
+                {activeJobs.map((j) => (
+                  <div key={j.id} className="flex items-center justify-between rounded-lg border border-neutral-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">Produção</p>
+                      <p className="text-xs text-neutral-500">{j.deadline ? formatDate(j.deadline) : "Sem prazo"}</p>
+                    </div>
+                    <Badge variant="info">{j.stage}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <Camera className="h-10 w-10 text-neutral-300 mb-3" />
+                <p className="text-sm text-neutral-500">Nenhuma produção em andamento</p>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

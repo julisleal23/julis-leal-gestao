@@ -52,7 +52,7 @@ export default function ArquivosPage() {
       name: names[idx],
       type: types[idx],
       size: sizes[idx],
-      folder: currentFolder,
+      folder: currentFolder || "",
       mime_type: types[idx] === "image" ? "image/jpeg" : types[idx] === "video" ? "video/mp4" : "application/pdf",
       url: "#",
     });
@@ -89,7 +89,7 @@ export default function ArquivosPage() {
 
       {/* Actions bar */}
       <div className="flex items-center gap-2">
-        {currentFolder !== "root" && (
+        {currentFolder !== null && (
           <Button
             variant="ghost"
             size="sm"
