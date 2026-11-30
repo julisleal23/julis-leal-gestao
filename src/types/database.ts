@@ -245,6 +245,8 @@ export interface CalendarEntry {
   wedding_id: string | null;
   assigned_to: string | null;
   color: string | null;
+  google_event_id: string | null;
+  google_updated_at: string | null;
   created_at: string;
   updated_at: string;
 }

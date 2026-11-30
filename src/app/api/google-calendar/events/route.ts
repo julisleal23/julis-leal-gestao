@@ -1,40 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import {
-  getCalendarClient,
+  getCalendarClientWithRefresh,
   getOrCreateSystemCalendar,
+  getSupabaseAdmin,
   isSystemEvent,
   CATEGORY_COLOR_MAP,
   SYSTEM_SOURCE_TAG,
 } from "@/lib/google-calendar";
 
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
-
-async function getTokens() {
-  const supabase = getSupabaseAdmin();
-  const { data } = await supabase
-    .from("settings")
-    .select("value")
-    .eq("key", "google_calendar_tokens")
-    .single();
-
-  if (!data?.value) return null;
-  return JSON.parse(data.value);
-}
-
 export async function GET(request: NextRequest) {
   try {
-    const tokens = await getTokens();
-    if (!tokens) {
+    const calendar = await getCalendarClientWithRefresh();
+    if (!calendar) {
       return NextResponse.json({ events: [], synced: false });
     }
 
-    const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
     const calendarId = await getOrCreateSystemCalendar(calendar);
 
     const timeMin = request.nextUrl.searchParams.get("timeMin") || new Date().toISOString();
@@ -74,16 +54,75 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const tokens = await getTokens();
-    if (!tokens) {
+    const calendar = await getCalendarClientWithRefresh();
+    if (!calendar) {
       return NextResponse.json({ error: "Google Calendar não conectado" }, { status: 400 });
     }
 
-    const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
     const calendarId = await getOrCreateSystemCalendar(calendar);
     const body = await request.json();
 
-    const event = {
+    const localId = body.local_id || null;
+
+    const gcalEvent = {
+      summary: body.title,
+      description: body.description || undefined,
+      start: body.all_day !== false
+        ? { date: body.start_date }
+        : { dateTime: `${body.start_date}T${body.start_time || "09:00"}:00`, timeZone: "America/Sao_Paulo" },
+      end: body.all_day !== false
+        ? { date: body.end_date || body.start_date }
+        : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: "America/Sao_Paulo" },
+      colorId: CATEGORY_COLOR_MAP[body.category] || CATEGORY_COLOR_MAP.outro,
+      extendedProperties: {
+        private: {
+          category: body.category || "outro",
+          source: SYSTEM_SOURCE_TAG,
+          ...(localId && { local_id: localId }),
+        },
+      },
+    };
+
+    const { data } = await calendar.events.insert({
+      calendarId,
+      requestBody: gcalEvent,
+    });
+
+    if (localId && data.id) {
+      const supabase = getSupabaseAdmin();
+      await supabase
+        .from("calendar_entries")
+        .update({ google_event_id: data.id, google_updated_at: data.updated })
+        .eq("id", localId);
+    }
+
+    return NextResponse.json({
+      id: data.id,
+      google_event_id: data.id,
+      synced: true,
+    });
+  } catch (error) {
+    console.error("Error creating Google Calendar event:", error);
+    return NextResponse.json({ error: "Erro ao criar evento" }, { status: 500 });
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    const calendar = await getCalendarClientWithRefresh();
+    if (!calendar) {
+      return NextResponse.json({ error: "Google Calendar não conectado" }, { status: 400 });
+    }
+
+    const calendarId = await getOrCreateSystemCalendar(calendar);
+    const body = await request.json();
+    const eventId = body.google_event_id;
+
+    if (!eventId) {
+      return NextResponse.json({ error: "google_event_id obrigatório" }, { status: 400 });
+    }
+
+    const gcalEvent = {
       summary: body.title,
       description: body.description || undefined,
       start: body.all_day !== false
@@ -98,30 +137,34 @@ export async function POST(request: NextRequest) {
       },
     };
 
-    const { data } = await calendar.events.insert({
+    const { data } = await calendar.events.update({
       calendarId,
-      requestBody: event,
+      eventId,
+      requestBody: gcalEvent,
     });
 
-    return NextResponse.json({
-      id: data.id,
-      google_event_id: data.id,
-      synced: true,
-    });
+    if (body.local_id && data.updated) {
+      const supabase = getSupabaseAdmin();
+      await supabase
+        .from("calendar_entries")
+        .update({ google_updated_at: data.updated, updated_at: new Date().toISOString() })
+        .eq("id", body.local_id);
+    }
+
+    return NextResponse.json({ updated: true, google_event_id: data.id });
   } catch (error) {
-    console.error("Error creating Google Calendar event:", error);
-    return NextResponse.json({ error: "Erro ao criar evento" }, { status: 500 });
+    console.error("Error updating Google Calendar event:", error);
+    return NextResponse.json({ error: "Erro ao atualizar evento" }, { status: 500 });
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const tokens = await getTokens();
-    if (!tokens) {
+    const calendar = await getCalendarClientWithRefresh();
+    if (!calendar) {
       return NextResponse.json({ error: "Google Calendar não conectado" }, { status: 400 });
     }
 
-    const calendar = getCalendarClient(tokens.access_token, tokens.refresh_token);
     const calendarId = await getOrCreateSystemCalendar(calendar);
     const eventId = request.nextUrl.searchParams.get("eventId");
 
@@ -129,16 +172,13 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "eventId obrigatório" }, { status: 400 });
     }
 
-    const { data: event } = await calendar.events.get({ calendarId, eventId });
-
-    if (!isSystemEvent(event)) {
-      return NextResponse.json(
-        { error: "Este evento não foi criado pelo sistema e não pode ser excluído por aqui." },
-        { status: 403 }
-      );
-    }
-
     await calendar.events.delete({ calendarId, eventId });
+
+    const supabase = getSupabaseAdmin();
+    await supabase
+      .from("calendar_entries")
+      .update({ google_event_id: null, google_updated_at: null })
+      .eq("google_event_id", eventId);
 
     return NextResponse.json({ deleted: true });
   } catch (error) {

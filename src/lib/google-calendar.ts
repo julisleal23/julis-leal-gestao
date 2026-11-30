@@ -1,9 +1,20 @@
 import { google, calendar_v3 } from "googleapis";
+import { createClient } from "@supabase/supabase-js";
 
 const SCOPES = ["https://www.googleapis.com/auth/calendar"];
 
 export const SYSTEM_CALENDAR_NAME = "Julis Leal Gestão";
 export const SYSTEM_SOURCE_TAG = "julis-leal-gestao";
+
+export const CATEGORY_COLOR_MAP: Record<string, string> = {
+  casamento: "9",
+  reuniao: "3",
+  ensaio: "10",
+  pre_wedding: "4",
+  entrega: "7",
+  pessoal: "5",
+  outro: "8",
+};
 
 export function getOAuth2Client() {
   return new google.auth.OAuth2(
@@ -22,6 +33,63 @@ export function getAuthUrl() {
   });
 }
 
+export function getSupabaseAdmin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
+}
+
+export async function getTokens() {
+  const supabase = getSupabaseAdmin();
+  const { data } = await supabase
+    .from("settings")
+    .select("value")
+    .eq("key", "google_calendar_tokens")
+    .single();
+  if (!data?.value) return null;
+  return JSON.parse(data.value) as {
+    access_token: string;
+    refresh_token: string;
+    expiry_date?: number;
+  };
+}
+
+async function saveTokens(tokens: { access_token: string; refresh_token: string; expiry_date?: number }) {
+  const supabase = getSupabaseAdmin();
+  await supabase.from("settings").upsert(
+    {
+      key: "google_calendar_tokens",
+      value: JSON.stringify(tokens),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "key" }
+  );
+}
+
+export async function getCalendarClientWithRefresh() {
+  const tokens = await getTokens();
+  if (!tokens) return null;
+
+  const oauth2Client = getOAuth2Client();
+  oauth2Client.setCredentials({
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token,
+    expiry_date: tokens.expiry_date,
+  });
+
+  oauth2Client.on("tokens", async (newTokens) => {
+    const updated = {
+      access_token: newTokens.access_token || tokens.access_token,
+      refresh_token: newTokens.refresh_token || tokens.refresh_token,
+      expiry_date: newTokens.expiry_date || tokens.expiry_date,
+    };
+    await saveTokens(updated);
+  });
+
+  return google.calendar({ version: "v3", auth: oauth2Client });
+}
+
 export function getCalendarClient(accessToken: string, refreshToken: string) {
   const oauth2Client = getOAuth2Client();
   oauth2Client.setCredentials({
@@ -38,7 +106,6 @@ export async function getOrCreateSystemCalendar(
   const existing = list.items?.find(
     (cal) => cal.summary === SYSTEM_CALENDAR_NAME
   );
-
   if (existing?.id) return existing.id;
 
   const { data: created } = await calendar.calendars.insert({
@@ -48,20 +115,9 @@ export async function getOrCreateSystemCalendar(
       timeZone: "America/Sao_Paulo",
     },
   });
-
   return created.id!;
 }
 
 export function isSystemEvent(event: calendar_v3.Schema$Event): boolean {
   return event.extendedProperties?.private?.source === SYSTEM_SOURCE_TAG;
 }
-
-export const CATEGORY_COLOR_MAP: Record<string, string> = {
-  casamento: "9",    // blueberry (bold blue)
-  reuniao: "3",      // grape (purple)
-  ensaio: "10",      // basil (green)
-  pre_wedding: "4",  // flamingo (pink)
-  entrega: "7",      // peacock (teal)
-  pessoal: "5",      // banana (yellow)
-  outro: "8",        // graphite (gray)
-};

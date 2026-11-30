@@ -20,6 +20,16 @@ interface GoogleCalendarEvent {
   synced: boolean;
 }
 
+interface SyncResult {
+  pushed: number;
+  pulled: number;
+  updated: number;
+  deleted: number;
+  message: string;
+  retry?: boolean;
+  error?: string;
+}
+
 export function useGoogleCalendar() {
   const [status, setStatus] = useState<GoogleCalendarStatus>({
     connected: false,
@@ -58,6 +68,20 @@ export function useGoogleCalendar() {
     }
   }, []);
 
+  const sync = useCallback(async (): Promise<SyncResult | null> => {
+    try {
+      const res = await fetch("/api/google-calendar/sync", { method: "POST" });
+      const data = await res.json();
+      if (data.retry) {
+        const res2 = await fetch("/api/google-calendar/sync", { method: "POST" });
+        return await res2.json();
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const fetchEvents = useCallback(async (timeMin: string, timeMax: string): Promise<GoogleCalendarEvent[]> => {
     try {
       const res = await fetch(
@@ -79,10 +103,33 @@ export function useGoogleCalendar() {
     all_day?: boolean;
     start_time?: string;
     end_time?: string;
+    local_id?: string;
   }) => {
     try {
       const res = await fetch("/api/google-calendar/events", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const updateEvent = useCallback(async (event: {
+    google_event_id: string;
+    local_id?: string;
+    title: string;
+    description?: string;
+    category: string;
+    start_date: string;
+    end_date?: string;
+    all_day?: boolean;
+  }) => {
+    try {
+      const res = await fetch("/api/google-calendar/events", {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(event),
       });
@@ -106,8 +153,10 @@ export function useGoogleCalendar() {
     status,
     connect,
     connectError,
+    sync,
     fetchEvents,
     createEvent,
+    updateEvent,
     deleteEvent,
     checkStatus,
   };

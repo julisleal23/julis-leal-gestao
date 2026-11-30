@@ -9,96 +9,76 @@ import { useCalendar } from "@/hooks/use-calendar";
 import { useGoogleCalendar } from "@/hooks/use-google-calendar";
 import { CALENDAR_CATEGORY_COLORS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { ChevronLeft, ChevronRight, Plus, Trash2, RefreshCw, Calendar as CalendarIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2, RefreshCw, Calendar as CalendarIcon, Check } from "lucide-react";
 
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
-interface MergedEntry {
-  id: string;
-  title: string;
-  description: string | null;
-  category: string;
-  start_date: string;
-  end_date: string | null;
-  all_day: boolean;
-  color: string | null;
-  google_event_id?: string;
-  synced?: boolean;
-}
-
 export default function AgendaPage() {
   const {
-    entries: localEntries, calendarDays, monthLabel,
+    entries, calendarDays, monthLabel,
     currentMonth, prevMonth, nextMonth,
-    addEntry, deleteEntry: deleteLocalEntry,
+    addEntry, deleteEntry, refetch,
   } = useCalendar();
 
   const gcal = useGoogleCalendar();
-  const [gcalEvents, setGcalEvents] = useState<MergedEntry[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedDate, setSelectedDate] = useState("");
-  const [selectedDay, setSelectedDay] = useState<{ date: string; day: number; entries: MergedEntry[] } | null>(null);
+  const [selectedDay, setSelectedDay] = useState<{ date: string; day: number; entries: typeof entries } | null>(null);
 
-  const fetchGoogleEvents = useCallback(async () => {
-    if (!gcal.status.connected) return;
+  const doSync = useCallback(async () => {
+    if (!gcal.status.connected || syncing) return;
     setSyncing(true);
+    setSyncMessage(null);
     try {
-      const { year, month } = currentMonth;
-      const timeMin = new Date(year, month, 1).toISOString();
-      const timeMax = new Date(year, month + 2, 0).toISOString();
-      const events = await gcal.fetchEvents(timeMin, timeMax);
-      setGcalEvents(events.map((e) => ({
-        ...e,
-        color: null,
-      })));
+      const result = await gcal.sync();
+      if (result?.message) {
+        setSyncMessage(result.message);
+        setTimeout(() => setSyncMessage(null), 5000);
+      }
+      await refetch();
     } finally {
       setSyncing(false);
     }
-  }, [gcal, currentMonth]);
+  }, [gcal, syncing, refetch]);
 
   useEffect(() => {
-    if (gcal.status.connected) {
-      fetchGoogleEvents();
+    if (gcal.status.connected && !gcal.status.loading) {
+      doSync();
     }
-  }, [gcal.status.connected, currentMonth, fetchGoogleEvents]);
-
-  const allEntries: MergedEntry[] = [
-    ...localEntries.filter((e) => !gcalEvents.some((g) => g.google_event_id && g.title === e.title && g.start_date === e.start_date)),
-    ...gcalEvents,
-  ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gcal.status.connected, gcal.status.loading]);
 
   const enrichedDays = calendarDays.map((day) => ({
     ...day,
-    entries: allEntries.filter((e) => e.start_date.startsWith(day.date)) as MergedEntry[],
+    entries: entries.filter((e) => e.start_date.startsWith(day.date)),
   }));
 
   async function handleAddEvent(data: Parameters<typeof addEntry>[0]) {
     const local = await addEntry(data);
 
-    if (gcal.status.connected) {
-      const result = await gcal.createEvent({
+    if (gcal.status.connected && local) {
+      await gcal.createEvent({
         title: data.title,
         description: data.description,
         category: data.category,
         start_date: data.start_date,
         end_date: data.end_date,
         all_day: data.all_day,
+        local_id: local.id,
       });
-      if (result?.google_event_id) {
-        fetchGoogleEvents();
-      }
+      await refetch();
     }
 
     return local;
   }
 
-  async function handleDeleteEntry(entry: MergedEntry) {
+  async function handleDeleteEntry(entry: typeof entries[0]) {
     if (entry.google_event_id && gcal.status.connected) {
       await gcal.deleteEvent(entry.google_event_id);
-      setGcalEvents((prev) => prev.filter((e) => e.google_event_id !== entry.google_event_id));
     }
-    deleteLocalEntry(entry.id);
+    await deleteEntry(entry.id);
   }
 
   function handleDayClick(day: typeof enrichedDays[0]) {
@@ -110,7 +90,7 @@ export default function AgendaPage() {
     }
   }
 
-  const totalEvents = allEntries.length;
+  const totalEvents = entries.length;
 
   return (
     <div className="space-y-5">
@@ -120,8 +100,8 @@ export default function AgendaPage() {
         action={{ label: "+ Novo Evento", onClick: () => { setSelectedDate(""); setShowForm(true); } }}
       />
 
-      {/* Google Calendar status */}
-      <div className="flex items-center gap-3">
+      {/* Google Calendar status + sync */}
+      <div className="flex items-center gap-3 flex-wrap">
         {gcal.status.loading ? (
           <div className="text-xs text-neutral-400">Verificando Google Calendar...</div>
         ) : gcal.status.connected ? (
@@ -136,12 +116,13 @@ export default function AgendaPage() {
               )}
             </div>
             <button
-              onClick={fetchGoogleEvents}
+              onClick={doSync}
               disabled={syncing}
-              className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600"
-              title="Sincronizar eventos"
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100 border border-neutral-200 transition-colors disabled:opacity-50"
+              title="Sincronizar agora"
             >
-              <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
+              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+              {syncing ? "Sincronizando..." : "Sincronizar agora"}
             </button>
           </div>
         ) : (
@@ -154,6 +135,12 @@ export default function AgendaPage() {
               Conectar Google Calendar
             </span>
           </button>
+        )}
+        {syncMessage && (
+          <div className="flex items-center gap-1.5 rounded-full bg-green-50 border border-green-200 px-3 py-1">
+            <Check className="h-3.5 w-3.5 text-green-600" />
+            <span className="text-xs text-green-700">{syncMessage}</span>
+          </div>
         )}
       </div>
 
@@ -205,10 +192,10 @@ export default function AgendaPage() {
               <div className="mt-0.5 space-y-0.5">
                 {day.entries.slice(0, 3).map((entry) => (
                   <div
-                    key={entry.id || entry.google_event_id}
+                    key={entry.id}
                     className={cn(
                       "truncate rounded px-1 py-0.5 text-[10px] font-medium text-white",
-                      entry.synced && "ring-1 ring-green-400/30"
+                      entry.google_event_id && "ring-1 ring-green-400/30"
                     )}
                     style={{ backgroundColor: entry.color || CALENDAR_CATEGORY_COLORS[entry.category] || "#6b7280" }}
                   >
@@ -227,15 +214,15 @@ export default function AgendaPage() {
       </div>
 
       {/* Upcoming events list */}
-      {allEntries.length > 0 && (
+      {entries.length > 0 && (
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
           <h3 className="mb-3 text-sm font-semibold text-neutral-900">Próximos eventos</h3>
           <div className="divide-y divide-neutral-100">
-            {allEntries
+            {entries
               .sort((a, b) => a.start_date.localeCompare(b.start_date))
               .slice(0, 10)
               .map((entry) => (
-                <div key={entry.id || entry.google_event_id} className="flex items-center justify-between py-2.5">
+                <div key={entry.id} className="flex items-center justify-between py-2.5">
                   <div className="flex items-center gap-3">
                     <div
                       className="h-3 w-3 rounded-full shrink-0"
@@ -244,7 +231,7 @@ export default function AgendaPage() {
                     <div>
                       <div className="flex items-center gap-1.5">
                         <p className="text-sm font-medium text-neutral-900">{entry.title}</p>
-                        {entry.synced && (
+                        {entry.google_event_id && (
                           <span title="Sincronizado com Google Calendar"><CalendarIcon className="h-3 w-3 text-green-500" /></span>
                         )}
                       </div>
@@ -293,7 +280,7 @@ export default function AgendaPage() {
         {selectedDay && (
           <div className="space-y-3">
             {selectedDay.entries.map((entry) => (
-              <div key={entry.id || entry.google_event_id} className="flex items-start gap-3 rounded-lg border border-neutral-200 p-3">
+              <div key={entry.id} className="flex items-start gap-3 rounded-lg border border-neutral-200 p-3">
                 <div
                   className="mt-0.5 h-3 w-3 rounded-full shrink-0"
                   style={{ backgroundColor: entry.color || CALENDAR_CATEGORY_COLORS[entry.category] || "#6b7280" }}
@@ -301,7 +288,7 @@ export default function AgendaPage() {
                 <div className="flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="text-sm font-medium text-neutral-900">{entry.title}</p>
-                    {entry.synced && (
+                    {entry.google_event_id && (
                       <CalendarIcon className="h-3 w-3 text-green-500" />
                     )}
                   </div>
