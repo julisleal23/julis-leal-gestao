@@ -148,6 +148,25 @@ export const CONTRACT_STATUS_COLORS: Record<string, { bg: string; text: string }
   cancelado: { bg: "bg-red-50", text: "text-red-700" },
 };
 
+export const BRAND_OPTIONS = [
+  { value: "julis_leal", label: "Julis Leal Fotografia" },
+  { value: "le_cinque", label: "Le Cinque Storymaker" },
+  { value: "lealprods", label: "lealprods" },
+] as const;
+
+export const BRAND_COLORS: Record<string, { bg: string; text: string }> = {
+  julis_leal: { bg: "bg-blue-50", text: "text-blue-700" },
+  le_cinque: { bg: "bg-purple-50", text: "text-purple-700" },
+  lealprods: { bg: "bg-orange-50", text: "text-orange-700" },
+};
+
+export const RECURRENCE_OPTIONS = [
+  { value: "mensal", label: "Mensal" },
+  { value: "trimestral", label: "Trimestral" },
+  { value: "semestral", label: "Semestral" },
+  { value: "anual", label: "Anual" },
+] as const;
+
 export const CALENDAR_CATEGORY_COLORS: Record<string, string> = {
   casamento: "#2554b8",
   reuniao: "#7c3aed",

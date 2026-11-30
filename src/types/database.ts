@@ -205,6 +205,10 @@ export interface Installment {
   updated_at: string;
 }
 
+export type Brand = "julis_leal" | "le_cinque" | "lealprods";
+
+export type RecurrenceFrequency = "mensal" | "trimestral" | "semestral" | "anual";
+
 export interface Expense {
   id: string;
   description: string;
@@ -213,8 +217,13 @@ export interface Expense {
   due_date: string;
   paid_at: string | null;
   payment_status: PaymentStatus;
+  payment_method: PaymentMethod | null;
   supplier_id: string | null;
   wedding_id: string | null;
+  brand: Brand;
+  is_recurring: boolean;
+  recurrence_frequency: RecurrenceFrequency | null;
+  parent_expense_id: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

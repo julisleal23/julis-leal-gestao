@@ -2,15 +2,17 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Installment, Expense, PaymentStatus, PaymentMethod } from "@/types/database";
+import type { Installment, Expense, PaymentStatus, PaymentMethod, Brand, RecurrenceFrequency } from "@/types/database";
 
-export interface CreateInstallmentData {
-  contract_id: string;
-  number: number;
-  due_date: string;
-  amount: number;
-  payment_method?: PaymentMethod;
-  notes?: string;
+export interface InstallmentWithDetails extends Installment {
+  contract?: {
+    id: string;
+    total_value: number;
+    status: string;
+    brand?: Brand;
+    client?: { id: string; name: string } | null;
+    wedding?: { id: string; date: string } | null;
+  };
 }
 
 export interface CreateExpenseData {
@@ -19,24 +21,59 @@ export interface CreateExpenseData {
   amount: number;
   due_date: string;
   wedding_id?: string;
+  brand?: Brand;
+  payment_method?: PaymentMethod;
+  is_recurring?: boolean;
+  recurrence_frequency?: RecurrenceFrequency;
   notes?: string;
 }
 
+export interface CashFlowMonth {
+  month: string;
+  label: string;
+  revenue: number;
+  expenses: number;
+  balance: number;
+}
+
 export function useFinanceiro() {
-  const [installments, setInstallments] = useState<Installment[]>([]);
+  const [installments, setInstallments] = useState<InstallmentWithDetails[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
+  const [brandFilter, setBrandFilter] = useState<Brand | "all">("all");
 
   const supabase = createClient();
 
   const fetchInstallments = useCallback(async () => {
     const { data, error } = await supabase
       .from("installments")
-      .select("*")
+      .select(`
+        *,
+        contract:contracts(id, total_value, status, brand,
+          client:clients(id, name),
+          wedding:weddings(id, date)
+        )
+      `)
       .order("due_date", { ascending: true });
 
     if (!error && data) {
-      setInstallments(data as Installment[]);
+      const mapped = data.map((row: Record<string, unknown>) => {
+        const contract = row.contract as Record<string, unknown> | null;
+        return {
+          ...row,
+          amount: Number(row.amount),
+          paid_amount: Number(row.paid_amount),
+          contract: contract ? {
+            id: contract.id as string,
+            total_value: Number(contract.total_value),
+            status: contract.status as string,
+            brand: (contract.brand || "julis_leal") as Brand,
+            client: contract.client as { id: string; name: string } | null,
+            wedding: contract.wedding as { id: string; date: string } | null,
+          } : undefined,
+        } as InstallmentWithDetails;
+      });
+      setInstallments(mapped);
     }
   }, [supabase]);
 
@@ -47,7 +84,13 @@ export function useFinanceiro() {
       .order("due_date", { ascending: false });
 
     if (!error && data) {
-      setExpenses(data as Expense[]);
+      setExpenses(
+        data.map((e: Record<string, unknown>) => ({
+          ...e,
+          amount: Number(e.amount),
+          brand: (e.brand || "julis_leal") as Brand,
+        })) as Expense[]
+      );
     }
   }, [supabase]);
 
@@ -56,28 +99,15 @@ export function useFinanceiro() {
     Promise.all([fetchInstallments(), fetchExpenses()]).finally(() => setLoading(false));
   }, [fetchInstallments, fetchExpenses]);
 
-  const addInstallment = useCallback(async (data: CreateInstallmentData) => {
-    const { data: installment, error } = await supabase
-      .from("installments")
-      .insert({
-        contract_id: data.contract_id,
-        number: data.number,
-        due_date: data.due_date,
-        amount: data.amount,
-        paid_amount: 0,
-        payment_status: "pendente",
-        payment_method: data.payment_method || null,
-        notes: data.notes || null,
-      })
-      .select()
-      .single();
+  const filteredInstallments = useMemo(() => {
+    if (brandFilter === "all") return installments;
+    return installments.filter((i) => (i.contract?.brand || "julis_leal") === brandFilter);
+  }, [installments, brandFilter]);
 
-    if (!error && installment) {
-      setInstallments((prev) => [...prev, installment as Installment]);
-      return installment as Installment;
-    }
-    return null;
-  }, [supabase]);
+  const filteredExpenses = useMemo(() => {
+    if (brandFilter === "all") return expenses;
+    return expenses.filter((e) => e.brand === brandFilter);
+  }, [expenses, brandFilter]);
 
   const markAsPaid = useCallback(
     async (id: string, method: PaymentMethod, amount?: number) => {
@@ -119,30 +149,42 @@ export function useFinanceiro() {
         due_date: data.due_date,
         payment_status: "pendente",
         wedding_id: data.wedding_id || null,
+        brand: data.brand || "julis_leal",
+        payment_method: data.payment_method || null,
+        is_recurring: data.is_recurring || false,
+        recurrence_frequency: data.recurrence_frequency || null,
         notes: data.notes || null,
       })
       .select()
       .single();
 
     if (!error && expense) {
-      setExpenses((prev) => [expense as Expense, ...prev]);
-      return expense as Expense;
+      const mapped = { ...expense, amount: Number(expense.amount), brand: (expense.brand || "julis_leal") as Brand } as Expense;
+      setExpenses((prev) => [mapped, ...prev]);
+      return mapped;
     }
     return null;
   }, [supabase]);
 
-  const markExpensePaid = useCallback(async (id: string) => {
+  const markExpensePaid = useCallback(async (id: string, method?: PaymentMethod) => {
     const now = new Date().toISOString();
+    const updateData: Record<string, unknown> = {
+      payment_status: "pago" as PaymentStatus,
+      paid_at: now,
+      updated_at: now,
+    };
+    if (method) updateData.payment_method = method;
+
     const { error } = await supabase
       .from("expenses")
-      .update({ payment_status: "pago" as PaymentStatus, paid_at: now, updated_at: now })
+      .update(updateData)
       .eq("id", id);
 
     if (!error) {
       setExpenses((prev) =>
         prev.map((exp) =>
           exp.id === id
-            ? { ...exp, payment_status: "pago" as PaymentStatus, paid_at: now, updated_at: now }
+            ? { ...exp, payment_status: "pago" as PaymentStatus, paid_at: now, updated_at: now, ...(method ? { payment_method: method } : {}) }
             : exp
         )
       );
@@ -163,42 +205,81 @@ export function useFinanceiro() {
 
   const summary = useMemo(() => {
     const monthStart = today.slice(0, 7);
+    const fi = filteredInstallments;
+    const fe = filteredExpenses;
 
-    const totalReceivable = installments
-      .filter((i) => i.payment_status === "pendente")
+    const totalReceivable = fi
+      .filter((i) => i.payment_status === "pendente" || i.payment_status === "atrasado")
       .reduce((sum, i) => sum + Number(i.amount), 0);
 
     const overdue = today
-      ? installments
-          .filter((i) => i.payment_status === "pendente" && i.due_date < today)
+      ? fi
+          .filter((i) => (i.payment_status === "pendente" || i.payment_status === "atrasado") && i.due_date < today)
           .reduce((sum, i) => sum + Number(i.amount), 0)
       : 0;
 
     const monthRevenue = monthStart
-      ? installments
+      ? fi
           .filter((i) => i.payment_status === "pago" && i.paid_at?.startsWith(monthStart))
           .reduce((sum, i) => sum + Number(i.paid_amount), 0)
       : 0;
 
     const monthExpenses = monthStart
-      ? expenses
+      ? fe
           .filter((e) => e.payment_status === "pago" && e.paid_at?.startsWith(monthStart))
           .reduce((sum, e) => sum + Number(e.amount), 0)
       : 0;
 
-    const pendingExpenses = expenses
-      .filter((e) => e.payment_status === "pendente")
+    const pendingExpenses = fe
+      .filter((e) => e.payment_status === "pendente" || e.payment_status === "atrasado")
       .reduce((sum, e) => sum + Number(e.amount), 0);
 
-    return { totalReceivable, overdue, monthRevenue, monthExpenses, pendingExpenses };
-  }, [installments, expenses, today]);
+    const monthProfit = monthRevenue - monthExpenses;
+
+    const totalPaid = fi
+      .filter((i) => i.payment_status === "pago")
+      .reduce((sum, i) => sum + Number(i.paid_amount), 0);
+
+    const totalExpensesPaid = fe
+      .filter((e) => e.payment_status === "pago")
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+
+    return { totalReceivable, overdue, monthRevenue, monthExpenses, pendingExpenses, monthProfit, totalPaid, totalExpensesPaid };
+  }, [filteredInstallments, filteredExpenses, today]);
+
+  const cashFlow = useMemo((): CashFlowMonth[] => {
+    if (!today) return [];
+    const months: CashFlowMonth[] = [];
+    const currentMonth = today.slice(0, 7);
+
+    for (let offset = -5; offset <= 6; offset++) {
+      const d = new Date(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)) - 1 + offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("pt-BR", { month: "short", year: "2-digit" });
+
+      const revenue = filteredInstallments
+        .filter((i) => i.payment_status === "pago" && i.paid_at?.startsWith(key))
+        .reduce((s, i) => s + Number(i.paid_amount), 0);
+
+      const expTotal = filteredExpenses
+        .filter((e) => e.payment_status === "pago" && e.paid_at?.startsWith(key))
+        .reduce((s, e) => s + Number(e.amount), 0);
+
+      months.push({ month: key, label, revenue, expenses: expTotal, balance: revenue - expTotal });
+    }
+    return months;
+  }, [filteredInstallments, filteredExpenses, today]);
 
   return {
-    installments,
-    expenses,
+    installments: filteredInstallments,
+    expenses: filteredExpenses,
+    allInstallments: installments,
+    allExpenses: expenses,
     summary,
+    cashFlow,
     loading,
-    addInstallment,
+    brandFilter,
+    setBrandFilter,
     markAsPaid,
     addExpense,
     markExpensePaid,
