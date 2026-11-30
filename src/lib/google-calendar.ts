@@ -5,16 +5,29 @@ const SCOPES = ["https://www.googleapis.com/auth/calendar"];
 
 export const SYSTEM_CALENDAR_NAME = "Julis Leal Gestão";
 export const SYSTEM_SOURCE_TAG = "julis-leal-gestao";
+export const SAO_PAULO_TZ = "America/Sao_Paulo";
 
 export const CATEGORY_COLOR_MAP: Record<string, string> = {
   casamento: "9",
+  pre_wedding: "4",
   reuniao: "3",
   ensaio: "10",
-  pre_wedding: "4",
+  evento_lealprods: "6",
   entrega: "7",
   pessoal: "5",
+  feriado: "2",
   outro: "8",
 };
+
+export function toSaoPauloDate(isoString: string): string {
+  const d = new Date(isoString);
+  return d.toLocaleDateString("sv-SE", { timeZone: SAO_PAULO_TZ });
+}
+
+export function toSaoPauloTime(isoString: string): string {
+  const d = new Date(isoString);
+  return d.toLocaleTimeString("sv-SE", { timeZone: SAO_PAULO_TZ, hour: "2-digit", minute: "2-digit", hour12: false });
+}
 
 export function getOAuth2Client() {
   return new google.auth.OAuth2(
@@ -112,7 +125,7 @@ export async function getOrCreateSystemCalendar(
     requestBody: {
       summary: SYSTEM_CALENDAR_NAME,
       description: "Agenda do sistema Julis Leal Gestão — casamentos, reuniões e compromissos profissionais.",
-      timeZone: "America/Sao_Paulo",
+      timeZone: SAO_PAULO_TZ,
     },
   });
   return created.id!;
@@ -120,4 +133,17 @@ export async function getOrCreateSystemCalendar(
 
 export function isSystemEvent(event: calendar_v3.Schema$Event): boolean {
   return event.extendedProperties?.private?.source === SYSTEM_SOURCE_TAG;
+}
+
+export function detectCategory(title: string): string {
+  const t = title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  if (/casamento|wedding|noiv[oa]/.test(t)) return "casamento";
+  if (/pre.?wedding|pre.ensaio/.test(t)) return "pre_wedding";
+  if (/reuniao|meeting|visita|call|zoom|meet/.test(t)) return "reuniao";
+  if (/ensaio|session/.test(t)) return "ensaio";
+  if (/lealprods|corporativo|evento\s+empresarial/.test(t)) return "evento_lealprods";
+  if (/entrega|delivery|album|prazo|deadline/.test(t)) return "entrega";
+  if (/pessoal|dentista|medico|folga|ferias|aniversario/.test(t)) return "pessoal";
+  if (/feriado|holiday/.test(t)) return "feriado";
+  return "outro";
 }

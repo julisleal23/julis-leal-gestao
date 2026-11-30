@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CalendarEntry } from "@/types/database";
+import { CALENDAR_CATEGORY_COLORS } from "@/lib/constants";
 
 export interface CreateCalendarEntryData {
   title: string;
@@ -10,10 +11,65 @@ export interface CreateCalendarEntryData {
   category: string;
   start_date: string;
   end_date?: string;
+  start_time?: string;
+  end_time?: string;
   all_day?: boolean;
+  location?: string;
   wedding_id?: string;
+  client_id?: string;
+  contract_id?: string;
   assigned_to?: string;
   color?: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end?: string;
+  allDay: boolean;
+  backgroundColor: string;
+  borderColor: string;
+  textColor: string;
+  extendedProps: CalendarEntry;
+}
+
+function entryToDate(dateStr: string): string {
+  if (!dateStr) return "";
+  return dateStr.slice(0, 10);
+}
+
+function entryToFullCalendarEvent(entry: CalendarEntry): CalendarEvent {
+  const color = entry.color || CALENDAR_CATEGORY_COLORS[entry.category] || "#6b7280";
+  const isAllDay = entry.all_day;
+  const dateStr = entryToDate(entry.start_date);
+
+  let start: string;
+  let end: string | undefined;
+
+  if (isAllDay) {
+    start = dateStr;
+    end = entry.end_date ? entryToDate(entry.end_date) : undefined;
+  } else {
+    start = entry.start_time ? `${dateStr}T${entry.start_time}:00` : `${dateStr}T09:00:00`;
+    if (entry.end_date && entry.end_time) {
+      end = `${entryToDate(entry.end_date)}T${entry.end_time}:00`;
+    } else if (entry.end_time) {
+      end = `${dateStr}T${entry.end_time}:00`;
+    }
+  }
+
+  return {
+    id: entry.id,
+    title: entry.title,
+    start,
+    end,
+    allDay: isAllDay,
+    backgroundColor: color,
+    borderColor: color,
+    textColor: "#ffffff",
+    extendedProps: entry,
+  };
 }
 
 export function useCalendar() {
@@ -54,8 +110,13 @@ export function useCalendar() {
         category: data.category,
         start_date: data.start_date,
         end_date: data.end_date || null,
+        start_time: data.start_time || null,
+        end_time: data.end_time || null,
         all_day: data.all_day ?? true,
+        location: data.location || null,
         wedding_id: data.wedding_id || null,
+        client_id: data.client_id || null,
+        contract_id: data.contract_id || null,
         assigned_to: data.assigned_to || null,
         color: data.color || null,
       })
@@ -79,15 +140,23 @@ export function useCalendar() {
       setEntries((prev) =>
         prev.map((e) => (e.id === id ? { ...e, ...data, updated_at: new Date().toISOString() } : e))
       );
+      return true;
     }
+    return false;
   }, [supabase]);
 
   const deleteEntry = useCallback(async (id: string) => {
     const { error } = await supabase.from("calendar_entries").delete().eq("id", id);
     if (!error) {
       setEntries((prev) => prev.filter((e) => e.id !== id));
+      return true;
     }
+    return false;
   }, [supabase]);
+
+  const calendarEvents = useMemo(() => {
+    return entries.map(entryToFullCalendarEvent);
+  }, [entries]);
 
   const calendarDays = useMemo(() => {
     const { year, month } = currentMonth;
@@ -100,34 +169,34 @@ export function useCalendar() {
 
     for (let i = startOffset - 1; i >= 0; i--) {
       const d = new Date(year, month, -i);
-      const dateStr = d.toISOString().slice(0, 10);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       days.push({
         date: dateStr,
         day: d.getDate(),
         isCurrentMonth: false,
-        entries: entries.filter((e) => e.start_date.startsWith(dateStr)),
+        entries: entries.filter((e) => entryToDate(e.start_date) === dateStr),
       });
     }
 
     for (let d = 1; d <= totalDays; d++) {
-      const dateStr = new Date(year, month, d).toISOString().slice(0, 10);
+      const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       days.push({
         date: dateStr,
         day: d,
         isCurrentMonth: true,
-        entries: entries.filter((e) => e.start_date.startsWith(dateStr)),
+        entries: entries.filter((e) => entryToDate(e.start_date) === dateStr),
       });
     }
 
     const remaining = 42 - days.length;
     for (let d = 1; d <= remaining; d++) {
       const date = new Date(year, month + 1, d);
-      const dateStr = date.toISOString().slice(0, 10);
+      const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
       days.push({
         date: dateStr,
         day: d,
         isCurrentMonth: false,
-        entries: entries.filter((e) => e.start_date.startsWith(dateStr)),
+        entries: entries.filter((e) => entryToDate(e.start_date) === dateStr),
       });
     }
 
@@ -157,6 +226,7 @@ export function useCalendar() {
   return {
     entries,
     loading,
+    calendarEvents,
     calendarDays,
     currentMonth,
     monthLabel,

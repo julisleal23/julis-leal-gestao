@@ -243,6 +243,17 @@ export interface Professional {
   updated_at: string;
 }
 
+export type CalendarCategory =
+  | "casamento"
+  | "pre_wedding"
+  | "reuniao"
+  | "evento_lealprods"
+  | "entrega"
+  | "ensaio"
+  | "pessoal"
+  | "feriado"
+  | "outro";
+
 export interface CalendarEntry {
   id: string;
   title: string;
@@ -250,13 +261,22 @@ export interface CalendarEntry {
   category: string;
   start_date: string;
   end_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
   all_day: boolean;
+  location: string | null;
   wedding_id: string | null;
+  client_id: string | null;
+  contract_id: string | null;
   assigned_to: string | null;
   color: string | null;
   google_event_id: string | null;
   google_calendar_origin: string | null;
+  google_calendar_id: string | null;
+  google_html_link: string | null;
   google_updated_at: string | null;
+  attendees: Array<{ email: string; name?: string; responseStatus?: string }> | null;
+  recurrence_id: string | null;
   created_at: string;
   updated_at: string;
 }

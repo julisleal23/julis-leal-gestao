@@ -8,18 +8,6 @@ interface GoogleCalendarStatus {
   loading: boolean;
 }
 
-interface GoogleCalendarEvent {
-  id: string;
-  title: string;
-  description: string | null;
-  start_date: string;
-  end_date: string | null;
-  all_day: boolean;
-  category: string;
-  google_event_id: string;
-  synced: boolean;
-}
-
 interface SyncResult {
   pushed: number;
   pulled: number;
@@ -83,27 +71,16 @@ export function useGoogleCalendar() {
     }
   }, []);
 
-  const fetchEvents = useCallback(async (timeMin: string, timeMax: string): Promise<GoogleCalendarEvent[]> => {
-    try {
-      const res = await fetch(
-        `/api/google-calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`
-      );
-      const data = await res.json();
-      return data.events || [];
-    } catch {
-      return [];
-    }
-  }, []);
-
   const createEvent = useCallback(async (event: {
     title: string;
     description?: string;
     category: string;
     start_date: string;
     end_date?: string;
-    all_day?: boolean;
     start_time?: string;
     end_time?: string;
+    all_day?: boolean;
+    location?: string;
     local_id?: string;
   }) => {
     try {
@@ -126,7 +103,10 @@ export function useGoogleCalendar() {
     category: string;
     start_date: string;
     end_date?: string;
+    start_time?: string;
+    end_time?: string;
     all_day?: boolean;
+    location?: string;
   }) => {
     try {
       const res = await fetch("/api/google-calendar/events", {
@@ -140,11 +120,12 @@ export function useGoogleCalendar() {
     }
   }, []);
 
-  const deleteEvent = useCallback(async (googleEventId: string) => {
+  const deleteEvent = useCallback(async (googleEventId: string, localId?: string) => {
     try {
-      await fetch(`/api/google-calendar/events?eventId=${encodeURIComponent(googleEventId)}`, {
-        method: "DELETE",
-      });
+      const params = new URLSearchParams();
+      if (googleEventId) params.set("eventId", googleEventId);
+      if (localId) params.set("localId", localId);
+      await fetch(`/api/google-calendar/events?${params}`, { method: "DELETE" });
     } catch {
       // silent fail
     }
@@ -155,7 +136,6 @@ export function useGoogleCalendar() {
     connect,
     connectError,
     sync,
-    fetchEvents,
     createEvent,
     updateEvent,
     deleteEvent,

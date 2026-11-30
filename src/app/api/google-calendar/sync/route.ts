@@ -5,6 +5,10 @@ import {
   getSupabaseAdmin,
   CATEGORY_COLOR_MAP,
   SYSTEM_SOURCE_TAG,
+  SAO_PAULO_TZ,
+  toSaoPauloDate,
+  toSaoPauloTime,
+  detectCategory,
 } from "@/lib/google-calendar";
 import type { calendar_v3 } from "googleapis";
 
@@ -29,16 +33,6 @@ async function saveSyncToken(supabase: SupabaseAdmin, key: string, token: string
     { key, value: token, updated_at: new Date().toISOString() },
     { onConflict: "key" }
   );
-}
-
-function detectCategory(title: string): string {
-  const t = title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  if (/casamento|wedding|noiv[oa]/.test(t)) return "casamento";
-  if (/reuniao|meeting|visita/.test(t)) return "reuniao";
-  if (/ensaio|session|pre.?wedding/.test(t)) return "ensaio";
-  if (/entrega|delivery|album/.test(t)) return "entrega";
-  if (/pessoal|dentista|medico|folga|ferias|aniversario/.test(t)) return "pessoal";
-  return "outro";
 }
 
 function extractNamesFromTitle(title: string): string[] {
@@ -175,14 +169,17 @@ async function pullFromCalendar(
         }
 
         const title = event.summary || "(sem título)";
+        const isAllDay = !!event.start?.date;
         const startRaw = event.start?.date || event.start?.dateTime || "";
         const endRaw = event.end?.date || event.end?.dateTime || null;
-        const startDate = startRaw.slice(0, 10);
-        const endDate = endRaw ? endRaw.slice(0, 10) : null;
-        const isAllDay = !!event.start?.date;
+
+        const startDate = isAllDay ? startRaw : toSaoPauloDate(startRaw);
+        const endDate = endRaw ? (isAllDay ? endRaw : toSaoPauloDate(endRaw)) : null;
+        const startTime = isAllDay ? null : toSaoPauloTime(startRaw);
+        const endTime = (!isAllDay && endRaw) ? toSaoPauloTime(endRaw) : null;
 
         const storedCategory = event.extendedProperties?.private?.category;
-        const category = storedCategory || (isSystemCal ? "outro" : detectCategory(title));
+        const category = storedCategory || detectCategory(title);
         const localId = event.extendedProperties?.private?.local_id;
 
         let weddingId: string | null = null;
@@ -196,20 +193,38 @@ async function pullFromCalendar(
 
         const location = event.location || null;
         const origin = isSystemCal ? "system" : "primary";
+        const htmlLink = event.htmlLink || null;
+        const attendees = event.attendees?.map((a) => ({
+          email: a.email || "",
+          name: a.displayName || undefined,
+          responseStatus: a.responseStatus || undefined,
+        })) || [];
+        const recurrenceId = event.recurringEventId || null;
+
+        const baseData: Record<string, unknown> = {
+          title,
+          description: event.description || null,
+          category,
+          start_date: startDate,
+          end_date: endDate,
+          start_time: startTime,
+          end_time: endTime,
+          all_day: isAllDay,
+          location,
+          google_event_id: event.id,
+          google_calendar_origin: origin,
+          google_calendar_id: calendarId,
+          google_html_link: htmlLink,
+          google_updated_at: event.updated,
+          attendees: JSON.stringify(attendees),
+          recurrence_id: recurrenceId,
+          updated_at: new Date().toISOString(),
+        };
 
         if (existing) {
           if (existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId)) {
-            const updateData: Record<string, unknown> = {
-              title,
-              description: event.description || null,
-              category,
-              start_date: startDate,
-              end_date: endDate,
-              all_day: isAllDay,
-              google_updated_at: event.updated,
-              google_calendar_origin: origin,
-              updated_at: new Date().toISOString(),
-            };
+            const updateData = { ...baseData };
+            delete updateData.google_event_id;
             if (weddingId && !existing.wedding_id) {
               updateData.wedding_id = weddingId;
               stats.linked++;
@@ -235,11 +250,7 @@ async function pullFromCalendar(
               .maybeSingle();
 
             if (byLocal) {
-              const upd: Record<string, unknown> = {
-                google_event_id: event.id,
-                google_updated_at: event.updated,
-                google_calendar_origin: origin,
-              };
+              const upd = { ...baseData };
               if (weddingId) { upd.wedding_id = weddingId; stats.linked++; }
               await supabase.from("calendar_entries").update(upd).eq("id", byLocal.id);
               stats.updated++;
@@ -256,29 +267,14 @@ async function pullFromCalendar(
             .maybeSingle();
 
           if (dupCheck) {
-            const upd: Record<string, unknown> = {
-              google_event_id: event.id,
-              google_updated_at: event.updated,
-              google_calendar_origin: origin,
-              description: event.description || null,
-            };
+            const upd = { ...baseData };
             if (weddingId) { upd.wedding_id = weddingId; stats.linked++; }
             await supabase.from("calendar_entries").update(upd).eq("id", dupCheck.id);
             stats.updated++;
             continue;
           }
 
-          const insertData: Record<string, unknown> = {
-            title,
-            description: [event.description, location].filter(Boolean).join("\n") || null,
-            category,
-            start_date: startDate,
-            end_date: endDate,
-            all_day: isAllDay,
-            google_event_id: event.id,
-            google_calendar_origin: origin,
-            google_updated_at: event.updated,
-          };
+          const insertData = { ...baseData };
           if (weddingId) { insertData.wedding_id = weddingId; stats.linked++; }
 
           const { error: insErr } = await supabase.from("calendar_entries").insert(insertData);
@@ -341,15 +337,19 @@ export async function POST() {
           ? (typeof entry.end_date === "string" ? entry.end_date.slice(0, 10) : new Date(entry.end_date).toISOString().slice(0, 10))
           : startDate;
 
+        const startTime = entry.start_time || "09:00";
+        const endTime = entry.end_time || "10:00";
+
         const gcalEvent = {
           summary: entry.title,
           description: entry.description || undefined,
+          location: entry.location || undefined,
           start: isAllDay
             ? { date: startDate }
-            : { dateTime: `${startDate}T09:00:00`, timeZone: "America/Sao_Paulo" },
+            : { dateTime: `${startDate}T${startTime}:00`, timeZone: SAO_PAULO_TZ },
           end: isAllDay
             ? { date: endDate }
-            : { dateTime: `${endDate}T10:00:00`, timeZone: "America/Sao_Paulo" },
+            : { dateTime: `${endDate}T${endTime}:00`, timeZone: SAO_PAULO_TZ },
           colorId: CATEGORY_COLOR_MAP[entry.category] || CATEGORY_COLOR_MAP.outro,
           extendedProperties: {
             private: { category: entry.category || "outro", source: SYSTEM_SOURCE_TAG, local_id: entry.id },
@@ -364,7 +364,13 @@ export async function POST() {
         if (created.id) {
           const { error: linkErr } = await supabase
             .from("calendar_entries")
-            .update({ google_event_id: created.id, google_updated_at: created.updated })
+            .update({
+              google_event_id: created.id,
+              google_updated_at: created.updated,
+              google_calendar_id: systemCalendarId,
+              google_calendar_origin: "system",
+              google_html_link: created.htmlLink || null,
+            })
             .eq("id", entry.id);
           if (linkErr) errors.push(`Erro ao vincular "${entry.title}": ${linkErr.message}`);
           stats.pushed++;

@@ -167,12 +167,38 @@ export const RECURRENCE_OPTIONS = [
   { value: "anual", label: "Anual" },
 ] as const;
 
+export const EVENT_CATEGORY_OPTIONS = [
+  { value: "casamento", label: "Casamento" },
+  { value: "pre_wedding", label: "Pré-wedding" },
+  { value: "reuniao", label: "Reunião / Call" },
+  { value: "ensaio", label: "Ensaio" },
+  { value: "evento_lealprods", label: "Evento lealprods" },
+  { value: "entrega", label: "Entrega / Prazo" },
+  { value: "pessoal", label: "Pessoal" },
+  { value: "feriado", label: "Feriado" },
+  { value: "outro", label: "Outro" },
+] as const;
+
 export const CALENDAR_CATEGORY_COLORS: Record<string, string> = {
   casamento: "#2554b8",
+  pre_wedding: "#c026d3",
   reuniao: "#7c3aed",
   ensaio: "#059669",
-  pre_wedding: "#db2777",
+  evento_lealprods: "#ea580c",
   entrega: "#0891b2",
-  pessoal: "#d97706",
+  pessoal: "#ca8a04",
+  feriado: "#16a34a",
   outro: "#6b7280",
+};
+
+export const GOOGLE_COLOR_ID_MAP: Record<string, string> = {
+  casamento: "9",
+  pre_wedding: "4",
+  reuniao: "3",
+  ensaio: "10",
+  evento_lealprods: "6",
+  entrega: "7",
+  pessoal: "5",
+  feriado: "2",
+  outro: "8",
 };

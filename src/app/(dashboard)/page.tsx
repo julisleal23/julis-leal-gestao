@@ -32,7 +32,8 @@ export default function DashboardPage() {
 
   const [today, setToday] = useState("");
   useEffect(() => {
-    setToday(new Date().toISOString().slice(0, 10));
+    const d = new Date();
+    setToday(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
   }, []);
 
   const monthPrefix = today.slice(0, 7);
@@ -137,9 +138,12 @@ export default function DashboardPage() {
                   <div key={e.id} className="flex items-center justify-between rounded-lg border border-neutral-100 px-3 py-2">
                     <div>
                       <p className="text-sm font-medium text-neutral-900">{e.title}</p>
-                      <p className="text-xs text-neutral-500">{e.category}</p>
+                      <p className="text-xs text-neutral-500">
+                        {e.category}
+                        {!e.all_day && e.start_time ? ` · ${e.start_time}` : ""}
+                      </p>
                     </div>
-                    <Badge variant="info">{formatDate(e.start_date.slice(0, 10))}</Badge>
+                    <Badge variant="info">{formatDate(e.start_date?.slice(0, 10) || "")}</Badge>
                   </div>
                 ))}
               </div>

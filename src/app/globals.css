@@ -60,3 +60,176 @@ body {
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* FullCalendar custom styles */
+.fc-custom .fc {
+  --fc-border-color: #e5e5e5;
+  --fc-today-bg-color: #f0f5ff;
+  --fc-page-bg-color: #ffffff;
+  --fc-neutral-bg-color: #fafafa;
+  --fc-event-border-color: transparent;
+  --fc-now-indicator-color: #ef4444;
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.fc-custom .fc .fc-toolbar {
+  padding: 12px 16px;
+  margin-bottom: 0;
+}
+
+.fc-custom .fc .fc-toolbar-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #171717;
+  text-transform: capitalize;
+}
+
+.fc-custom .fc .fc-button {
+  font-size: 0.8rem;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-weight: 500;
+  border: 1px solid #e5e5e5;
+  background: white;
+  color: #525252;
+  box-shadow: none;
+  text-transform: capitalize;
+}
+
+.fc-custom .fc .fc-button:hover {
+  background: #f5f5f5;
+  border-color: #d4d4d4;
+  color: #262626;
+}
+
+.fc-custom .fc .fc-button-active,
+.fc-custom .fc .fc-button:active {
+  background: #2554b8 !important;
+  border-color: #2554b8 !important;
+  color: white !important;
+  box-shadow: none !important;
+}
+
+.fc-custom .fc .fc-button:focus {
+  box-shadow: 0 0 0 2px rgba(37, 84, 184, 0.2) !important;
+}
+
+.fc-custom .fc .fc-col-header-cell {
+  padding: 8px 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #737373;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border: none;
+  background: #fafafa;
+}
+
+.fc-custom .fc .fc-daygrid-day-number {
+  font-size: 0.8rem;
+  color: #525252;
+  padding: 6px 8px;
+  font-weight: 500;
+}
+
+.fc-custom .fc .fc-day-today .fc-daygrid-day-number {
+  background: #2554b8;
+  color: white;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 4px;
+  padding: 0;
+}
+
+.fc-custom .fc .fc-daygrid-day-frame {
+  min-height: 90px;
+}
+
+.fc-custom .fc .fc-daygrid-event {
+  border-radius: 4px;
+  margin: 1px 2px;
+  font-size: 0.7rem;
+  border: none;
+}
+
+.fc-custom .fc .fc-timegrid-event {
+  border-radius: 4px;
+  border-left-width: 3px;
+  font-size: 0.75rem;
+}
+
+.fc-custom .fc .fc-timegrid-slot {
+  height: 40px;
+}
+
+.fc-custom .fc .fc-timegrid-slot-label {
+  font-size: 0.7rem;
+  color: #a3a3a3;
+  font-weight: 500;
+}
+
+.fc-custom .fc .fc-timegrid-now-indicator-line {
+  border-color: #ef4444;
+  border-width: 2px;
+}
+
+.fc-custom .fc .fc-timegrid-now-indicator-arrow {
+  border-color: #ef4444;
+}
+
+.fc-custom .fc .fc-list-day-cushion {
+  background: #f0f5ff;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: #1e4499;
+  text-transform: capitalize;
+}
+
+.fc-custom .fc .fc-list-event:hover td {
+  background: #f5f5f5;
+}
+
+.fc-custom .fc .fc-list-event-dot {
+  border-radius: 50%;
+}
+
+.fc-custom .fc .fc-more-link {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #2554b8;
+}
+
+.fc-custom .fc .fc-daygrid-more-link:hover {
+  background: #dce8ff;
+  border-radius: 4px;
+}
+
+.fc-custom .fc .fc-highlight {
+  background: rgba(37, 84, 184, 0.08);
+}
+
+.fc-custom .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number {
+  color: #d4d4d4;
+}
+
+/* Mobile: compact on small screens */
+@media (max-width: 640px) {
+  .fc-custom .fc .fc-toolbar {
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .fc-custom .fc .fc-toolbar-title {
+    font-size: 1rem;
+  }
+  .fc-custom .fc .fc-daygrid-day-frame {
+    min-height: 60px;
+  }
+  .fc-custom .fc .fc-daygrid-event {
+    font-size: 0.65rem;
+  }
+}

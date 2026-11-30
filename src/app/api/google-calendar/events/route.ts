@@ -6,7 +6,10 @@ import {
   isSystemEvent,
   CATEGORY_COLOR_MAP,
   SYSTEM_SOURCE_TAG,
+  SAO_PAULO_TZ,
 } from "@/lib/google-calendar";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
@@ -61,18 +64,19 @@ export async function POST(request: NextRequest) {
 
     const calendarId = await getOrCreateSystemCalendar(calendar);
     const body = await request.json();
-
     const localId = body.local_id || null;
+    const isAllDay = body.all_day !== false;
 
     const gcalEvent = {
       summary: body.title,
       description: body.description || undefined,
-      start: body.all_day !== false
+      location: body.location || undefined,
+      start: isAllDay
         ? { date: body.start_date }
-        : { dateTime: `${body.start_date}T${body.start_time || "09:00"}:00`, timeZone: "America/Sao_Paulo" },
-      end: body.all_day !== false
+        : { dateTime: `${body.start_date}T${body.start_time || "09:00"}:00`, timeZone: SAO_PAULO_TZ },
+      end: isAllDay
         ? { date: body.end_date || body.start_date }
-        : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: "America/Sao_Paulo" },
+        : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: SAO_PAULO_TZ },
       colorId: CATEGORY_COLOR_MAP[body.category] || CATEGORY_COLOR_MAP.outro,
       extendedProperties: {
         private: {
@@ -92,13 +96,20 @@ export async function POST(request: NextRequest) {
       const supabase = getSupabaseAdmin();
       await supabase
         .from("calendar_entries")
-        .update({ google_event_id: data.id, google_updated_at: data.updated })
+        .update({
+          google_event_id: data.id,
+          google_updated_at: data.updated,
+          google_calendar_id: calendarId,
+          google_calendar_origin: "system",
+          google_html_link: data.htmlLink || null,
+        })
         .eq("id", localId);
     }
 
     return NextResponse.json({
       id: data.id,
       google_event_id: data.id,
+      google_html_link: data.htmlLink,
       synced: true,
     });
   } catch (error) {
@@ -114,7 +125,6 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Google Calendar não conectado" }, { status: 400 });
     }
 
-    const calendarId = await getOrCreateSystemCalendar(calendar);
     const body = await request.json();
     const eventId = body.google_event_id;
 
@@ -122,55 +132,95 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "google_event_id obrigatório" }, { status: 400 });
     }
 
-    const gcalEvent = {
+    const supabase = getSupabaseAdmin();
+    const { data: entry } = await supabase
+      .from("calendar_entries")
+      .select("google_calendar_id, google_calendar_origin")
+      .eq("google_event_id", eventId)
+      .maybeSingle();
+
+    let targetCalendarId = entry?.google_calendar_id;
+    if (!targetCalendarId) {
+      if (entry?.google_calendar_origin === "primary") {
+        targetCalendarId = "primary";
+      } else {
+        targetCalendarId = await getOrCreateSystemCalendar(calendar);
+      }
+    }
+
+    const isAllDay = body.all_day !== false;
+
+    const gcalEvent: Record<string, unknown> = {
       summary: body.title,
       description: body.description || undefined,
-      start: body.all_day !== false
+      location: body.location || undefined,
+      start: isAllDay
         ? { date: body.start_date }
-        : { dateTime: `${body.start_date}T${body.start_time || "09:00"}:00`, timeZone: "America/Sao_Paulo" },
-      end: body.all_day !== false
+        : { dateTime: `${body.start_date}T${body.start_time || "09:00"}:00`, timeZone: SAO_PAULO_TZ },
+      end: isAllDay
         ? { date: body.end_date || body.start_date }
-        : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: "America/Sao_Paulo" },
+        : { dateTime: `${body.end_date || body.start_date}T${body.end_time || "10:00"}:00`, timeZone: SAO_PAULO_TZ },
       colorId: CATEGORY_COLOR_MAP[body.category] || CATEGORY_COLOR_MAP.outro,
-      extendedProperties: {
-        private: { category: body.category || "outro", source: SYSTEM_SOURCE_TAG },
-      },
     };
 
-    const { data } = await calendar.events.update({
-      calendarId,
+    if (entry?.google_calendar_origin !== "primary") {
+      gcalEvent.extendedProperties = {
+        private: { category: body.category || "outro", source: SYSTEM_SOURCE_TAG },
+      };
+    }
+
+    const { data } = await calendar.events.patch({
+      calendarId: targetCalendarId,
       eventId,
       requestBody: gcalEvent,
     });
 
     if (body.local_id && data.updated) {
-      const supabase = getSupabaseAdmin();
       await supabase
         .from("calendar_entries")
-        .update({ google_updated_at: data.updated, updated_at: new Date().toISOString() })
+        .update({
+          title: body.title,
+          description: body.description || null,
+          category: body.category,
+          start_date: body.start_date,
+          end_date: body.end_date || null,
+          start_time: isAllDay ? null : (body.start_time || null),
+          end_time: isAllDay ? null : (body.end_time || null),
+          all_day: isAllDay,
+          location: body.location || null,
+          google_updated_at: data.updated,
+          updated_at: new Date().toISOString(),
+        })
         .eq("id", body.local_id);
     }
 
     return NextResponse.json({ updated: true, google_event_id: data.id });
   } catch (error) {
     console.error("Error updating Google Calendar event:", error);
-    return NextResponse.json({ error: "Erro ao atualizar evento" }, { status: 500 });
+    const msg = error instanceof Error ? error.message : "Erro ao atualizar evento";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
     const eventId = request.nextUrl.searchParams.get("eventId");
-    if (!eventId) {
-      return NextResponse.json({ error: "eventId obrigatório" }, { status: 400 });
+    const localId = request.nextUrl.searchParams.get("localId");
+    if (!eventId && !localId) {
+      return NextResponse.json({ error: "eventId ou localId obrigatório" }, { status: 400 });
     }
 
     const supabase = getSupabaseAdmin();
 
+    if (localId && !eventId) {
+      await supabase.from("calendar_entries").delete().eq("id", localId);
+      return NextResponse.json({ deleted: true, removed_from_google: false });
+    }
+
     const { data: entry } = await supabase
       .from("calendar_entries")
-      .select("id, google_calendar_origin")
-      .eq("google_event_id", eventId)
+      .select("id, google_calendar_origin, google_calendar_id")
+      .eq("google_event_id", eventId!)
       .maybeSingle();
 
     const origin = entry?.google_calendar_origin;
@@ -179,8 +229,8 @@ export async function DELETE(request: NextRequest) {
       const calendar = await getCalendarClientWithRefresh();
       if (calendar) {
         try {
-          const calendarId = await getOrCreateSystemCalendar(calendar);
-          await calendar.events.delete({ calendarId, eventId });
+          const calendarId = entry?.google_calendar_id || await getOrCreateSystemCalendar(calendar);
+          await calendar.events.delete({ calendarId, eventId: eventId! });
         } catch (err) {
           console.error("Error deleting from Google (non-fatal):", err);
         }
@@ -189,11 +239,6 @@ export async function DELETE(request: NextRequest) {
 
     if (entry) {
       await supabase.from("calendar_entries").delete().eq("id", entry.id);
-    } else {
-      await supabase
-        .from("calendar_entries")
-        .update({ google_event_id: null, google_updated_at: null, google_calendar_origin: null })
-        .eq("google_event_id", eventId);
     }
 
     return NextResponse.json({ deleted: true, removed_from_google: origin !== "primary" });
