@@ -41,8 +41,21 @@ export function useGoogleCalendar() {
     checkStatus();
   }, [checkStatus]);
 
-  const connect = useCallback(() => {
-    window.location.href = "/api/google-calendar/auth";
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  const connect = useCallback(async () => {
+    setConnectError(null);
+    try {
+      const res = await fetch("/api/google-calendar/auth");
+      const data = await res.json();
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        setConnectError(data.error || "Erro ao iniciar conexão");
+      }
+    } catch {
+      setConnectError("Erro de conexão com o servidor");
+    }
   }, []);
 
   const fetchEvents = useCallback(async (timeMin: string, timeMax: string): Promise<GoogleCalendarEvent[]> => {
@@ -92,6 +105,7 @@ export function useGoogleCalendar() {
   return {
     status,
     connect,
+    connectError,
     fetchEvents,
     createEvent,
     deleteEvent,

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,11 +37,35 @@ const TABS = [
   { id: "seguranca", label: "Segurança" },
 ];
 
-export default function ConfiguracoesPage() {
+function ConfiguracoesContent() {
   const { company, notifications, appearance, updateCompany, updateNotifications, updateAppearance } = useSettings();
   const gcal = useGoogleCalendar();
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState("empresa");
   const [saved, setSaved] = useState(false);
+  const [gcalMessage, setGcalMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    const gcalParam = searchParams.get("gcal");
+    const reason = searchParams.get("reason");
+    if (gcalParam === "success") {
+      setGcalMessage({ type: "success", text: "Google Calendar conectado com sucesso!" });
+      setActiveTab("integracoes");
+      gcal.checkStatus();
+    } else if (gcalParam === "error") {
+      const reasons: Record<string, string> = {
+        no_code: "Google não retornou o código de autorização",
+        access_denied: "Acesso negado. Clique em 'Permitir' na tela do Google.",
+        no_access_token: "Google não retornou o token de acesso",
+        missing_service_key: "SUPABASE_SERVICE_ROLE_KEY não configurada no Netlify",
+        db_save_failed: "Erro ao salvar tokens no banco de dados",
+        token_exchange: "Erro ao trocar o código por token",
+      };
+      setGcalMessage({ type: "error", text: reasons[reason || ""] || `Erro: ${reason || "desconhecido"}` });
+      setActiveTab("integracoes");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   function showSaved() {
     setSaved(true);
@@ -154,6 +179,26 @@ export default function ConfiguracoesPage() {
                     </p>
                     <p className="text-xs text-neutral-400 mt-1">
                       Eventos criados na Agenda serão sincronizados automaticamente com seu Google Calendar.
+                    </p>
+                  </div>
+                )}
+                {gcal.connectError && (
+                  <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
+                    <p className="text-xs text-red-700">{gcal.connectError}</p>
+                  </div>
+                )}
+                {gcalMessage && (
+                  <div className={cn(
+                    "mt-3 rounded-lg border p-3",
+                    gcalMessage.type === "success"
+                      ? "border-green-200 bg-green-50"
+                      : "border-red-200 bg-red-50"
+                  )}>
+                    <p className={cn(
+                      "text-xs",
+                      gcalMessage.type === "success" ? "text-green-700" : "text-red-700"
+                    )}>
+                      {gcalMessage.text}
                     </p>
                   </div>
                 )}
@@ -416,5 +461,13 @@ export default function ConfiguracoesPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+export default function ConfiguracoesPage() {
+  return (
+    <Suspense>
+      <ConfiguracoesContent />
+    </Suspense>
   );
 }
