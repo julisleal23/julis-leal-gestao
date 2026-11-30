@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import {
   Users, Heart, FileText, FileSignature, DollarSign,
   Calendar, Clock, AlertTriangle, TrendingUp, Camera,
+  Plus, ArrowRight,
 } from "lucide-react";
+import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useLeads } from "@/hooks/use-leads";
 import { useWeddings } from "@/hooks/use-weddings";
@@ -72,6 +74,38 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-2xl font-bold text-neutral-900">Dashboard</h1>
         <p className="text-sm text-neutral-500 mt-1">Visão geral da empresa</p>
+      </div>
+
+      {/* Quick actions */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Link
+          href="/leads"
+          className="flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 transition-colors"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Novo lead
+        </Link>
+        <Link
+          href="/agenda"
+          className="flex items-center gap-1.5 rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-200 transition-colors"
+        >
+          <Calendar className="h-3.5 w-3.5" />
+          Agenda
+        </Link>
+        <Link
+          href="/financeiro"
+          className="flex items-center gap-1.5 rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-200 transition-colors"
+        >
+          <DollarSign className="h-3.5 w-3.5" />
+          Financeiro
+        </Link>
+        <Link
+          href="/casamentos"
+          className="flex items-center gap-1.5 rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-200 transition-colors"
+        >
+          <Heart className="h-3.5 w-3.5" />
+          Casamentos
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
