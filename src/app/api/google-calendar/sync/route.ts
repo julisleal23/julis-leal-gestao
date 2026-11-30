@@ -195,6 +195,7 @@ async function pullFromCalendar(
         }
 
         const location = event.location || null;
+        const origin = isSystemCal ? "system" : "primary";
 
         if (existing) {
           if (existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId)) {
@@ -206,6 +207,7 @@ async function pullFromCalendar(
               end_date: endDate,
               all_day: isAllDay,
               google_updated_at: event.updated,
+              google_calendar_origin: origin,
               updated_at: new Date().toISOString(),
             };
             if (weddingId && !existing.wedding_id) {
@@ -236,6 +238,7 @@ async function pullFromCalendar(
               const upd: Record<string, unknown> = {
                 google_event_id: event.id,
                 google_updated_at: event.updated,
+                google_calendar_origin: origin,
               };
               if (weddingId) { upd.wedding_id = weddingId; stats.linked++; }
               await supabase.from("calendar_entries").update(upd).eq("id", byLocal.id);
@@ -256,6 +259,7 @@ async function pullFromCalendar(
             const upd: Record<string, unknown> = {
               google_event_id: event.id,
               google_updated_at: event.updated,
+              google_calendar_origin: origin,
               description: event.description || null,
             };
             if (weddingId) { upd.wedding_id = weddingId; stats.linked++; }
@@ -272,6 +276,7 @@ async function pullFromCalendar(
             end_date: endDate,
             all_day: isAllDay,
             google_event_id: event.id,
+            google_calendar_origin: origin,
             google_updated_at: event.updated,
           };
           if (weddingId) { insertData.wedding_id = weddingId; stats.linked++; }

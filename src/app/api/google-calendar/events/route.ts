@@ -160,29 +160,45 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const calendar = await getCalendarClientWithRefresh();
-    if (!calendar) {
-      return NextResponse.json({ error: "Google Calendar não conectado" }, { status: 400 });
-    }
-
-    const calendarId = await getOrCreateSystemCalendar(calendar);
     const eventId = request.nextUrl.searchParams.get("eventId");
-
     if (!eventId) {
       return NextResponse.json({ error: "eventId obrigatório" }, { status: 400 });
     }
 
-    await calendar.events.delete({ calendarId, eventId });
-
     const supabase = getSupabaseAdmin();
-    await supabase
-      .from("calendar_entries")
-      .update({ google_event_id: null, google_updated_at: null })
-      .eq("google_event_id", eventId);
 
-    return NextResponse.json({ deleted: true });
+    const { data: entry } = await supabase
+      .from("calendar_entries")
+      .select("id, google_calendar_origin")
+      .eq("google_event_id", eventId)
+      .maybeSingle();
+
+    const origin = entry?.google_calendar_origin;
+
+    if (origin !== "primary") {
+      const calendar = await getCalendarClientWithRefresh();
+      if (calendar) {
+        try {
+          const calendarId = await getOrCreateSystemCalendar(calendar);
+          await calendar.events.delete({ calendarId, eventId });
+        } catch (err) {
+          console.error("Error deleting from Google (non-fatal):", err);
+        }
+      }
+    }
+
+    if (entry) {
+      await supabase.from("calendar_entries").delete().eq("id", entry.id);
+    } else {
+      await supabase
+        .from("calendar_entries")
+        .update({ google_event_id: null, google_updated_at: null, google_calendar_origin: null })
+        .eq("google_event_id", eventId);
+    }
+
+    return NextResponse.json({ deleted: true, removed_from_google: origin !== "primary" });
   } catch (error) {
-    console.error("Error deleting Google Calendar event:", error);
+    console.error("Error deleting event:", error);
     return NextResponse.json({ error: "Erro ao deletar evento" }, { status: 500 });
   }
 }
