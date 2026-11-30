@@ -12,9 +12,13 @@ import { useSettings } from "@/hooks/use-settings";
 import { cn } from "@/lib/utils";
 import {
   Building2, Bell, Palette, Shield, Save,
-  Check, Link2, Calendar,
+  Check, Link2, Calendar, Package, Plus, Trash2, Pencil,
 } from "lucide-react";
 import { useGoogleCalendar } from "@/hooks/use-google-calendar";
+import { BRAND_OPTIONS, BRAND_COLORS } from "@/lib/constants";
+import { formatCurrency } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { createClient } from "@/lib/supabase/client";
 
 const UF_OPTIONS = [
   { value: "", label: "Selecione" },
@@ -31,11 +35,39 @@ const UF_OPTIONS = [
 
 const TABS = [
   { id: "empresa", label: "Empresa" },
-  { id: "integracoes", label: "Integrações" },
-  { id: "notificacoes", label: "Notificações" },
-  { id: "aparencia", label: "Aparência" },
-  { id: "seguranca", label: "Segurança" },
+  { id: "pacotes", label: "Pacotes" },
+  { id: "integracoes", label: "Integracoes" },
+  { id: "notificacoes", label: "Notificacoes" },
+  { id: "aparencia", label: "Aparencia" },
+  { id: "seguranca", label: "Seguranca" },
 ];
+
+interface PackageConfig {
+  id: string;
+  brand: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  services: string[];
+  photographers_count: number;
+  coverage_hours: number;
+  includes: string[];
+  price: number;
+  active: boolean;
+  valid_from: string;
+  valid_until: string | null;
+}
+
+interface AddonConfig {
+  id: string;
+  brand: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  price: number;
+  active: boolean;
+  valid_from: string;
+}
 
 function ConfiguracoesContent() {
   const { company, notifications, appearance, updateCompany, updateNotifications, updateAppearance } = useSettings();
@@ -44,6 +76,25 @@ function ConfiguracoesContent() {
   const [activeTab, setActiveTab] = useState("empresa");
   const [saved, setSaved] = useState(false);
   const [gcalMessage, setGcalMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [packages, setPackages] = useState<PackageConfig[]>([]);
+  const [addons, setAddons] = useState<AddonConfig[]>([]);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const supabaseClient = createClient();
+
+  useEffect(() => {
+    async function loadPackages() {
+      setPackagesLoading(true);
+      const [pkgs, adds] = await Promise.all([
+        supabaseClient.from("package_configs").select("*").order("brand").order("price"),
+        supabaseClient.from("addon_configs").select("*").order("brand").order("price"),
+      ]);
+      if (pkgs.data) setPackages(pkgs.data.map((p: Record<string, unknown>) => ({ ...p, price: Number(p.price) }) as PackageConfig));
+      if (adds.data) setAddons(adds.data.map((a: Record<string, unknown>) => ({ ...a, price: Number(a.price) }) as AddonConfig));
+      setPackagesLoading(false);
+    }
+    loadPackages();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const gcalParam = searchParams.get("gcal");
@@ -129,7 +180,169 @@ function ConfiguracoesContent() {
         </Card>
       )}
 
-      {/* Integrações */}
+      {/* Pacotes */}
+      {activeTab === "pacotes" && (
+        <div className="space-y-6">
+          <Card>
+            <CardContent className="p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="rounded-lg bg-emerald-50 p-2">
+                    <Package className="h-5 w-5 text-emerald-600" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-neutral-900">Pacotes e precos</h3>
+                    <p className="text-sm text-neutral-500">Gerencie os pacotes e tabelas de preco por marca</p>
+                  </div>
+                </div>
+              </div>
+
+              {packagesLoading ? (
+                <p className="text-sm text-neutral-500 text-center py-8">Carregando...</p>
+              ) : packages.length === 0 ? (
+                <div className="text-center py-8">
+                  <Package className="mx-auto h-10 w-10 text-neutral-300 mb-3" />
+                  <p className="text-sm text-neutral-500">Nenhum pacote configurado.</p>
+                  <p className="text-xs text-neutral-400 mt-1">Execute a migration 011 no Supabase para criar os pacotes iniciais.</p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {BRAND_OPTIONS.map((brand) => {
+                    const brandPkgs = packages.filter((p) => p.brand === brand.value && p.active);
+                    const brandAddons = addons.filter((a) => a.brand === brand.value && a.active);
+                    if (brandPkgs.length === 0 && brandAddons.length === 0) return null;
+                    const bc = BRAND_COLORS[brand.value] || BRAND_COLORS.julis_leal;
+
+                    return (
+                      <div key={brand.value}>
+                        <div className="flex items-center gap-2 mb-3">
+                          <span className={cn("rounded-full px-3 py-1 text-xs font-medium", bc.bg, bc.text)}>
+                            {brand.label}
+                          </span>
+                        </div>
+
+                        {brandPkgs.length > 0 && (
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 mb-4">
+                            {brandPkgs.map((pkg) => (
+                              <div key={pkg.id} className="rounded-lg border border-neutral-200 p-4">
+                                <div className="flex items-center justify-between mb-2">
+                                  <h4 className="font-semibold text-neutral-900">{pkg.name}</h4>
+                                  <span className="text-lg font-bold text-brand-600">
+                                    {pkg.price > 0 ? formatCurrency(pkg.price) : "Sob consulta"}
+                                  </span>
+                                </div>
+                                {pkg.description && (
+                                  <p className="text-xs text-neutral-500 mb-2">{pkg.description}</p>
+                                )}
+                                <div className="space-y-1">
+                                  <p className="text-xs text-neutral-600">
+                                    {pkg.photographers_count} fotografo{pkg.photographers_count > 1 ? "s" : ""}
+                                    {pkg.coverage_hours > 0 ? ` · ${pkg.coverage_hours}h de cobertura` : ""}
+                                  </p>
+                                  {pkg.includes.length > 0 && (
+                                    <ul className="text-xs text-neutral-500 space-y-0.5 mt-1">
+                                      {pkg.includes.map((item, idx) => (
+                                        <li key={idx} className="flex items-start gap-1">
+                                          <Check className="h-3 w-3 text-emerald-500 mt-0.5 shrink-0" />
+                                          {item}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-neutral-400 mt-2">
+                                  Vigente desde {new Date(pkg.valid_from).toLocaleDateString("pt-BR")}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {brandAddons.length > 0 && (
+                          <div>
+                            <p className="text-xs font-medium text-neutral-500 uppercase tracking-wide mb-2">Adicionais</p>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                              {brandAddons.map((addon) => (
+                                <div key={addon.id} className="rounded-lg border border-neutral-100 bg-neutral-50 p-3 flex items-center justify-between">
+                                  <span className="text-sm text-neutral-700">{addon.name}</span>
+                                  <span className="text-sm font-semibold text-neutral-900">{formatCurrency(addon.price)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <p className="text-xs text-amber-700">
+                  Para adicionar ou editar pacotes, execute as migrations SQL no Supabase.
+                  Contratos antigos preservam a tabela de precos vigente na data de assinatura.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Payment conditions reference */}
+          <Card>
+            <CardContent className="p-6">
+              <h3 className="font-semibold text-neutral-900 mb-3">Condicoes de pagamento</h3>
+              <div className="space-y-2 text-sm text-neutral-700">
+                <div className="flex items-start gap-2">
+                  <Check className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                  <span><strong>A vista:</strong> pagamento integral no ato da contratacao</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Check className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                  <span><strong>Entrada + parcelas:</strong> 20% de entrada + restante ate 30 dias antes do evento</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Check className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                  <span><strong>PIX parcelado:</strong> ate 15x com acrescimo de 10%</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Check className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                  <span><strong>Cartao:</strong> com taxa da operadora</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Check className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                  <span><strong>Deslocamento:</strong> incluso ate 50 km de SP, acima cobrado a parte</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Delivery deadlines reference */}
+          <Card>
+            <CardContent className="p-6">
+              <h3 className="font-semibold text-neutral-900 mb-3">Prazos de entrega</h3>
+              <div className="space-y-2 text-sm text-neutral-700">
+                <div className="flex items-start gap-2">
+                  <Calendar className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                  <span><strong>Same day:</strong> 24h (1 dia util)</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Calendar className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                  <span><strong>Previa:</strong> 15 dias uteis apos o evento</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Calendar className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                  <span><strong>Entrega final:</strong> 45 dias uteis apos o evento</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Calendar className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                  <span><strong>Album:</strong> 90 dias uteis apos o evento</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Integracoes */}
       {activeTab === "integracoes" && (
         <Card>
           <CardContent className="p-6">
