@@ -9,7 +9,7 @@ import { useCalendar } from "@/hooks/use-calendar";
 import { useGoogleCalendar } from "@/hooks/use-google-calendar";
 import { CALENDAR_CATEGORY_COLORS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { ChevronLeft, ChevronRight, Plus, Trash2, RefreshCw, Calendar as CalendarIcon, Check } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2, RefreshCw, Calendar as CalendarIcon, Check, AlertTriangle } from "lucide-react";
 
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -23,6 +23,7 @@ export default function AgendaPage() {
   const gcal = useGoogleCalendar();
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedDay, setSelectedDay] = useState<{ date: string; day: number; entries: typeof entries } | null>(null);
@@ -31,13 +32,24 @@ export default function AgendaPage() {
     if (!gcal.status.connected || syncing) return;
     setSyncing(true);
     setSyncMessage(null);
+    setSyncError(null);
     try {
       const result = await gcal.sync();
+      if (result?.error) {
+        setSyncError(result.error);
+        setTimeout(() => setSyncError(null), 10000);
+      } else if (result?.errors && result.errors.length > 0) {
+        setSyncError(result.errors.join("; "));
+        setTimeout(() => setSyncError(null), 10000);
+      }
       if (result?.message) {
         setSyncMessage(result.message);
         setTimeout(() => setSyncMessage(null), 5000);
       }
       await refetch();
+    } catch {
+      setSyncError("Erro de conexão ao sincronizar");
+      setTimeout(() => setSyncError(null), 10000);
     } finally {
       setSyncing(false);
     }
@@ -140,6 +152,12 @@ export default function AgendaPage() {
           <div className="flex items-center gap-1.5 rounded-full bg-green-50 border border-green-200 px-3 py-1">
             <Check className="h-3.5 w-3.5 text-green-600" />
             <span className="text-xs text-green-700">{syncMessage}</span>
+          </div>
+        )}
+        {syncError && (
+          <div className="flex items-center gap-1.5 rounded-lg bg-red-50 border border-red-200 px-3 py-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0" />
+            <span className="text-xs text-red-700">{syncError}</span>
           </div>
         )}
       </div>

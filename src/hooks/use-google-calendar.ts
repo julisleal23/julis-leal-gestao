@@ -28,6 +28,7 @@ interface SyncResult {
   message: string;
   retry?: boolean;
   error?: string;
+  errors?: string[];
 }
 
 export function useGoogleCalendar() {

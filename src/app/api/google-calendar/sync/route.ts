@@ -3,30 +3,33 @@ import {
   getCalendarClientWithRefresh,
   getOrCreateSystemCalendar,
   getSupabaseAdmin,
-  isSystemEvent,
   CATEGORY_COLOR_MAP,
   SYSTEM_SOURCE_TAG,
 } from "@/lib/google-calendar";
 
 export const dynamic = "force-dynamic";
 
-async function getSyncToken(supabase: ReturnType<typeof getSupabaseAdmin>) {
+const SYNC_TOKEN_KEY_PRIMARY = "google_calendar_sync_token_primary";
+
+async function getSyncToken(supabase: ReturnType<typeof getSupabaseAdmin>, key: string) {
   const { data } = await supabase
     .from("settings")
     .select("value")
-    .eq("key", "google_calendar_sync_token")
+    .eq("key", key)
     .single();
   return data?.value || null;
 }
 
-async function saveSyncToken(supabase: ReturnType<typeof getSupabaseAdmin>, token: string) {
+async function saveSyncToken(supabase: ReturnType<typeof getSupabaseAdmin>, key: string, token: string) {
   await supabase.from("settings").upsert(
-    { key: "google_calendar_sync_token", value: token, updated_at: new Date().toISOString() },
+    { key, value: token, updated_at: new Date().toISOString() },
     { onConflict: "key" }
   );
 }
 
 export async function POST() {
+  const errors: string[] = [];
+
   try {
     const calendar = await getCalendarClientWithRefresh();
     if (!calendar) {
@@ -34,13 +37,17 @@ export async function POST() {
     }
 
     const supabase = getSupabaseAdmin();
-    const calendarId = await getOrCreateSystemCalendar(calendar);
+    const systemCalendarId = await getOrCreateSystemCalendar(calendar);
 
-    // --- PHASE 1: Push local entries that have no google_event_id to Google ---
-    const { data: unpushed } = await supabase
+    // --- PHASE 1: Push local entries without google_event_id to the system calendar ---
+    const { data: unpushed, error: unpushedErr } = await supabase
       .from("calendar_entries")
       .select("*")
       .is("google_event_id", null);
+
+    if (unpushedErr) {
+      errors.push(`Erro ao buscar entradas locais: ${unpushedErr.message}`);
+    }
 
     let pushed = 0;
     for (const entry of unpushed || []) {
@@ -69,31 +76,33 @@ export async function POST() {
         };
 
         const { data: created } = await calendar.events.insert({
-          calendarId,
+          calendarId: systemCalendarId,
           requestBody: gcalEvent,
         });
 
         if (created.id) {
-          await supabase
+          const { error: linkErr } = await supabase
             .from("calendar_entries")
             .update({ google_event_id: created.id, google_updated_at: created.updated })
             .eq("id", entry.id);
+          if (linkErr) errors.push(`Erro ao vincular evento ${entry.id}: ${linkErr.message}`);
           pushed++;
         }
       } catch (err) {
         console.error(`Failed to push entry ${entry.id}:`, err);
+        errors.push(`Falha ao enviar "${entry.title}": ${err instanceof Error ? err.message : "erro desconhecido"}`);
       }
     }
 
-    // --- PHASE 2: Incremental sync from Google using syncToken ---
-    let syncToken = await getSyncToken(supabase);
+    // --- PHASE 2: Pull events from the PRIMARY calendar into local DB ---
+    let syncToken = await getSyncToken(supabase, SYNC_TOKEN_KEY_PRIMARY);
     let pulled = 0;
     let deleted = 0;
     let updated = 0;
 
     try {
       const params: Record<string, unknown> = {
-        calendarId,
+        calendarId: "primary",
         singleEvents: true,
         showDeleted: true,
         maxResults: 250,
@@ -102,9 +111,13 @@ export async function POST() {
       if (syncToken) {
         params.syncToken = syncToken;
       } else {
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-        params.timeMin = sixMonthsAgo.toISOString();
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        params.timeMin = thirtyDaysAgo.toISOString();
+
+        const twelveMonthsAhead = new Date();
+        twelveMonthsAhead.setMonth(twelveMonthsAhead.getMonth() + 12);
+        params.timeMax = twelveMonthsAhead.toISOString();
       }
 
       let pageToken: string | undefined;
@@ -131,15 +144,17 @@ export async function POST() {
             continue;
           }
 
-          const startDate = event.start?.date || event.start?.dateTime?.slice(0, 10) || "";
-          const endDate = event.end?.date || event.end?.dateTime?.slice(0, 10) || null;
+          const startRaw = event.start?.date || event.start?.dateTime || "";
+          const endRaw = event.end?.date || event.end?.dateTime || null;
+          const startDate = startRaw.slice(0, 10);
+          const endDate = endRaw ? endRaw.slice(0, 10) : null;
           const isAllDay = !!event.start?.date;
           const category = event.extendedProperties?.private?.category || "outro";
           const localId = event.extendedProperties?.private?.local_id;
 
           if (existing) {
             if (existing.google_updated_at !== event.updated) {
-              await supabase
+              const { error: updErr } = await supabase
                 .from("calendar_entries")
                 .update({
                   title: event.summary || "(sem título)",
@@ -152,7 +167,11 @@ export async function POST() {
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", existing.id);
-              updated++;
+              if (updErr) {
+                errors.push(`Erro ao atualizar "${event.summary}": ${updErr.message}`);
+              } else {
+                updated++;
+              }
             }
           } else {
             if (localId) {
@@ -173,7 +192,7 @@ export async function POST() {
               }
             }
 
-            await supabase.from("calendar_entries").insert({
+            const { error: insErr } = await supabase.from("calendar_entries").insert({
               title: event.summary || "(sem título)",
               description: event.description || null,
               category,
@@ -183,19 +202,23 @@ export async function POST() {
               google_event_id: event.id,
               google_updated_at: event.updated,
             });
-            pulled++;
+            if (insErr) {
+              errors.push(`Erro ao importar "${event.summary}": ${insErr.message}`);
+            } else {
+              pulled++;
+            }
           }
         }
 
         if (eventList.nextSyncToken) {
-          await saveSyncToken(supabase, eventList.nextSyncToken);
+          await saveSyncToken(supabase, SYNC_TOKEN_KEY_PRIMARY, eventList.nextSyncToken);
         }
         pageToken = eventList.nextPageToken || undefined;
       } while (pageToken);
     } catch (err: unknown) {
       const isGone = err && typeof err === "object" && "code" in err && (err as { code: number }).code === 410;
       if (isGone) {
-        await supabase.from("settings").delete().eq("key", "google_calendar_sync_token");
+        await supabase.from("settings").delete().eq("key", SYNC_TOKEN_KEY_PRIMARY);
         return NextResponse.json({
           message: "Sync token expirado, sincronização completa será feita na próxima vez",
           retry: true,
@@ -204,15 +227,21 @@ export async function POST() {
       throw err;
     }
 
+    const message = `Sincronização concluída: ${pushed} enviados, ${pulled} importados, ${updated} atualizados, ${deleted} removidos`;
     return NextResponse.json({
       pushed,
       pulled,
       updated,
       deleted,
-      message: `Sincronização concluída: ${pushed} enviados, ${pulled} importados, ${updated} atualizados, ${deleted} removidos`,
+      message,
+      ...(errors.length > 0 && { errors }),
     });
   } catch (error) {
     console.error("Sync error:", error);
-    return NextResponse.json({ error: "Erro na sincronização" }, { status: 500 });
+    const msg = error instanceof Error ? error.message : "Erro desconhecido";
+    return NextResponse.json(
+      { error: `Erro na sincronização: ${msg}`, details: errors },
+      { status: 500 }
+    );
   }
 }
