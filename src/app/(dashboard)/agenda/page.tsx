@@ -44,7 +44,7 @@ export default function AgendaPage() {
       }
       if (result?.message) {
         setSyncMessage(result.message);
-        setTimeout(() => setSyncMessage(null), 5000);
+        setTimeout(() => setSyncMessage(null), 8000);
       }
       await refetch();
     } catch {
