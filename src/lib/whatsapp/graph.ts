@@ -168,7 +168,13 @@ export async function getMediaInfo(mediaId: string): Promise<{ url: string; mime
   return graphRequest<{ url: string; mime_type?: string }>(encodeURIComponent(mediaId));
 }
 
+const META_MEDIA_HOSTS = [".fbsbx.com", ".facebook.com", ".whatsapp.net", ".fbcdn.net"];
+
 export async function downloadMedia(url: string): Promise<Response> {
+  const host = new URL(url).hostname;
+  if (!META_MEDIA_HOSTS.some((suffix) => host.endsWith(suffix))) {
+    throw new WhatsAppApiError("Endereço de mídia fora dos domínios da Meta", { status: 400, code: null, retryable: false });
+  }
   const { accessToken } = getWhatsAppEnv();
   return fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
 }
