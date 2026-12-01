@@ -189,6 +189,41 @@ export const CALENDAR_CATEGORY_COLORS: Record<string, string> = {
   outro: "#6b7280",
 };
 
+export const FUNNEL_STAGE_OPTIONS = [
+  { value: "novo", label: "Novo" },
+  { value: "em_conversa", label: "Em conversa" },
+  { value: "proposta_enviada", label: "Proposta enviada" },
+  { value: "negociando", label: "Negociando" },
+  { value: "fechado", label: "Fechado" },
+  { value: "perdido", label: "Perdido" },
+] as const;
+
+export const FUNNEL_STAGE_COLORS: Record<string, { bg: string; text: string }> = {
+  novo: { bg: "bg-blue-50", text: "text-blue-700" },
+  em_conversa: { bg: "bg-sky-50", text: "text-sky-700" },
+  proposta_enviada: { bg: "bg-orange-50", text: "text-orange-700" },
+  negociando: { bg: "bg-amber-50", text: "text-amber-700" },
+  fechado: { bg: "bg-emerald-50", text: "text-emerald-700" },
+  perdido: { bg: "bg-red-50", text: "text-red-700" },
+};
+
+export const FUNNEL_TO_LEAD_STATUS: Record<string, string> = {
+  novo: "novo",
+  em_conversa: "em_atendimento",
+  proposta_enviada: "proposta_enviada",
+  negociando: "em_negociacao",
+  fechado: "fechado",
+  perdido: "perdido",
+};
+
+export const WHATSAPP_TEMPLATE_TRIGGER_LABELS: Record<string, string> = {
+  manual: "Envio manual",
+  parcela_vencendo: "Parcela vencendo",
+  reuniao_pre_casamento: "Reunião pré-casamento",
+  entrega_previa: "Entrega da prévia",
+  entrega_final: "Entrega final",
+};
+
 export const GOOGLE_COLOR_ID_MAP: Record<string, string> = {
   casamento: "9",
   pre_wedding: "4",

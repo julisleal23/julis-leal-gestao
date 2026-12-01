@@ -293,7 +293,9 @@ export interface ProductionJob {
 }
 
 export type WhatsAppMessageDirection = "incoming" | "outgoing";
-export type WhatsAppMessageStatus = "received" | "sent" | "delivered" | "read" | "failed";
+export type WhatsAppMessageStatus = "received" | "queued" | "sent" | "delivered" | "read" | "failed";
+export type WhatsAppMessageSource = "api" | "app" | "history";
+export type WhatsAppPricingCategory = "service" | "utility" | "marketing" | "authentication";
 
 export interface WhatsAppMessage {
   id: string;
@@ -307,8 +309,89 @@ export interface WhatsAppMessage {
   lead_id: string | null;
   client_id: string | null;
   metadata: Record<string, unknown>;
+  conversation_id: string | null;
+  message_type: string;
+  source: WhatsAppMessageSource;
+  template_id: string | null;
+  template_name: string | null;
+  pricing_category: WhatsAppPricingCategory | null;
+  billable: boolean | null;
+  estimated_cost_brl: number;
+  error_code: string | null;
+  error_message: string | null;
+  attempts: number;
+  next_retry_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type FunnelStage = "novo" | "em_conversa" | "proposta_enviada" | "negociando" | "fechado" | "perdido";
+
+export interface WhatsAppConversation {
+  id: string;
+  phone: string;
+  contact_name: string | null;
+  lead_id: string | null;
+  client_id: string | null;
+  wedding_id: string | null;
+  funnel_stage: FunnelStage;
+  wedding_date: string | null;
+  last_message_at: string | null;
+  last_incoming_at: string | null;
+  last_message_preview: string | null;
+  unread_count: number;
+  archived: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WhatsAppTemplateTrigger =
+  | "manual"
+  | "parcela_vencendo"
+  | "reuniao_pre_casamento"
+  | "entrega_previa"
+  | "entrega_final";
+
+export interface WhatsAppTemplateVariable {
+  key: string;
+  example: string;
+}
+
+export interface WhatsAppTemplate {
+  id: string;
+  name: string;
+  label: string;
+  category: "utility" | "marketing" | "authentication";
+  language: string;
+  body: string;
+  variables: WhatsAppTemplateVariable[];
+  trigger_type: WhatsAppTemplateTrigger;
+  days_before: number;
+  meta_status: string;
+  meta_template_id: string | null;
+  meta_rejection_reason: string | null;
+  approved_by_julis: boolean;
+  approved_at: string | null;
+  automation_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WhatsAppTemplateSend {
+  id: string;
+  template_id: string | null;
+  conversation_id: string | null;
+  message_id: string | null;
+  phone: string;
+  dedupe_key: string;
+  trigger_type: string | null;
+  entity_id: string | null;
+  variables: string[];
+  mode: "manual" | "automatico";
+  status: "sent" | "failed" | "skipped";
+  error: string | null;
+  created_at: string;
 }
 
 export interface AuditLog {
