@@ -1,121 +1,206 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { WhatsAppMessage } from "@/types/database";
+import type { WhatsAppConversation, WhatsAppMessage, WhatsAppTemplate } from "@/types/database";
+import { MATERIALS_SETTINGS_KEY, parseMaterials, type MaterialKey } from "@/lib/whatsapp/materials";
 
-export interface Conversation {
-  phone: string;
-  contactName: string | null;
-  leadId: string | null;
-  clientId: string | null;
-  lastMessage: WhatsAppMessage;
-  unreadCount: number;
+export interface Availability {
+  date: string;
+  available: boolean;
+  conflicts: { type: string; label: string }[];
 }
 
-export function useWhatsApp() {
-  const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
+export interface Suggestion {
+  text: string;
+  note: string;
+}
+
+export class InboxError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function requestJson<T>(url: string, body?: unknown, method = "POST"): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new InboxError(data.error || "Erro inesperado", data.code);
+  return data as T;
+}
+
+export function useWhatsAppInbox() {
+  const supabase = useMemo(() => createClient(), []);
+  const [conversations, setConversations] = useState<WhatsAppConversation[]>([]);
   const [loading, setLoading] = useState(true);
-  const supabase = createClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
+  const [materials, setMaterials] = useState(parseMaterials(null));
+  const selectedRef = useRef<string | null>(null);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchMessages = useCallback(async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("whatsapp_messages")
+  const fetchConversations = useCallback(async () => {
+    const { data } = await supabase
+      .from("whatsapp_conversations")
       .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
-
-    if (!error && data) {
-      setMessages(data as WhatsAppMessage[]);
-    }
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      .limit(300);
+    if (data) setConversations(data as WhatsAppConversation[]);
     setLoading(false);
   }, [supabase]);
 
+  const fetchMessages = useCallback(async (conversationId: string) => {
+    const { data } = await supabase
+      .from("whatsapp_messages")
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (selectedRef.current === conversationId && data) {
+      setMessages((data as WhatsAppMessage[]).reverse());
+    }
+  }, [supabase]);
+
   useEffect(() => {
-    fetchMessages();
-  }, [fetchMessages]);
+    fetchConversations();
+    supabase
+      .from("whatsapp_templates")
+      .select("*")
+      .eq("meta_status", "APPROVED")
+      .eq("category", "utility")
+      .order("label")
+      .then(({ data }) => setTemplates((data || []) as WhatsAppTemplate[]));
+    supabase
+      .from("settings")
+      .select("value")
+      .eq("key", MATERIALS_SETTINGS_KEY)
+      .maybeSingle()
+      .then(({ data }) => setMaterials(parseMaterials(data?.value)));
+  }, [supabase, fetchConversations]);
 
   useEffect(() => {
     const channel = supabase
-      .channel("whatsapp_realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "whatsapp_messages" },
-        () => {
-          fetchMessages();
+      .channel("whatsapp_inbox")
+      .on("postgres_changes", { event: "*", schema: "public", table: "whatsapp_conversations" }, () => {
+        if (refreshTimer.current) clearTimeout(refreshTimer.current);
+        refreshTimer.current = setTimeout(fetchConversations, 300);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "whatsapp_messages" }, (payload) => {
+        const row = (payload.new || payload.old) as Partial<WhatsAppMessage> | undefined;
+        if (row?.conversation_id && row.conversation_id === selectedRef.current) {
+          fetchMessages(row.conversation_id);
         }
-      )
+      })
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [supabase, fetchMessages]);
+  }, [supabase, fetchConversations, fetchMessages]);
 
-  const conversations = useMemo<Conversation[]>(() => {
-    const byPhone = new Map<string, WhatsAppMessage[]>();
-    for (const msg of messages) {
-      const existing = byPhone.get(msg.phone) || [];
-      existing.push(msg);
-      byPhone.set(msg.phone, existing);
-    }
+  const selected = conversations.find((c) => c.id === selectedId) || null;
 
-    const result: Conversation[] = [];
-    for (const [phone, msgs] of byPhone) {
-      const sorted = msgs.sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
-      const last = sorted[0];
-      const incoming = sorted.filter((m) => m.direction === "incoming");
-      const contactName =
-        (incoming[0]?.metadata as Record<string, unknown>)?.contact_name as string | null;
-
-      result.push({
-        phone,
-        contactName,
-        leadId: last.lead_id,
-        clientId: last.client_id,
-        lastMessage: last,
-        unreadCount: incoming.filter((m) => m.status === "received").length,
-      });
-    }
-
-    return result.sort(
-      (a, b) =>
-        new Date(b.lastMessage.created_at).getTime() -
-        new Date(a.lastMessage.created_at).getTime()
+  const updateConversation = useCallback(async (id: string, patch: Record<string, unknown>) => {
+    const { conversation } = await requestJson<{ conversation: WhatsAppConversation }>(
+      `/api/whatsapp/conversations/${id}`, patch, "PATCH"
     );
-  }, [messages]);
+    setConversations((prev) => prev.map((c) => (c.id === id ? conversation : c)));
+    return conversation;
+  }, []);
 
-  function getMessagesForPhone(phone: string): WhatsAppMessage[] {
-    return messages
-      .filter((m) => m.phone === phone)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  }
-
-  async function sendMessage(to: string, message: string) {
-    const res = await fetch("/api/whatsapp/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to, message }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || "Erro ao enviar");
+  const select = useCallback((id: string | null) => {
+    selectedRef.current = id;
+    setSelectedId(id);
+    setMessages([]);
+    if (!id) return;
+    setMessagesLoading(true);
+    fetchMessages(id).finally(() => setMessagesLoading(false));
+    const conv = conversations.find((c) => c.id === id);
+    if (conv && conv.unread_count > 0) {
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread_count: 0 } : c)));
+      updateConversation(id, { mark_read: true }).catch(() => undefined);
     }
+  }, [conversations, fetchMessages, updateConversation]);
 
-    await fetchMessages();
-    return data;
-  }
+  const afterSend = useCallback(async (conversationId: string) => {
+    await Promise.all([fetchMessages(conversationId), fetchConversations()]);
+  }, [fetchMessages, fetchConversations]);
+
+  const sendText = useCallback(async (text: string) => {
+    if (!selectedId) return;
+    try {
+      await requestJson("/api/whatsapp/send", { conversationId: selectedId, text, idempotencyKey: crypto.randomUUID() });
+    } finally {
+      await afterSend(selectedId);
+    }
+  }, [selectedId, afterSend]);
+
+  const sendMaterial = useCallback(async (material: MaterialKey, caption: string) => {
+    if (!selectedId) return;
+    try {
+      await requestJson("/api/whatsapp/send", {
+        conversationId: selectedId, material, text: caption, idempotencyKey: crypto.randomUUID(),
+      });
+    } finally {
+      await afterSend(selectedId);
+    }
+  }, [selectedId, afterSend]);
+
+  const sendTemplate = useCallback(async (templateId: string, variables: string[]) => {
+    if (!selectedId) return;
+    try {
+      await requestJson("/api/whatsapp/send-template", {
+        conversationId: selectedId, templateId, variables, idempotencyKey: crypto.randomUUID(),
+      });
+    } finally {
+      await afterSend(selectedId);
+    }
+  }, [selectedId, afterSend]);
+
+  const retryMessage = useCallback(async (messageId: string) => {
+    await requestJson(`/api/whatsapp/messages/${messageId}/retry`);
+    if (selectedId) await afterSend(selectedId);
+  }, [selectedId, afterSend]);
+
+  const checkAvailability = useCallback(async (date: string, leadId?: string | null, weddingId?: string | null) => {
+    const params = new URLSearchParams({ date });
+    if (leadId) params.set("leadId", leadId);
+    if (weddingId) params.set("weddingId", weddingId);
+    return requestJson<Availability>(`/api/whatsapp/availability?${params}`, undefined, "GET");
+  }, []);
+
+  const suggest = useCallback(async () => {
+    if (!selectedId) return { suggestions: [] as Suggestion[], availability: null as Availability | null };
+    const data = await requestJson<{ details: Suggestion[]; availability: Availability | null }>(
+      "/api/ai/suggestions", { conversationId: selectedId }
+    );
+    return { suggestions: data.details || [], availability: data.availability };
+  }, [selectedId]);
 
   return {
-    messages,
     conversations,
     loading,
-    fetchMessages,
-    getMessagesForPhone,
-    sendMessage,
+    selected,
+    selectedId,
+    select,
+    messages,
+    messagesLoading,
+    templates,
+    materials,
+    updateConversation,
+    sendText,
+    sendMaterial,
+    sendTemplate,
+    retryMessage,
+    checkAvailability,
+    suggest,
+    refresh: fetchConversations,
   };
 }
