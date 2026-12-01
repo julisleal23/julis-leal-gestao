@@ -626,6 +626,13 @@ export default function AgendaPage() {
           eventDrop={handleEventDrop}
           eventResize={handleEventResize}
           eventContent={renderEventContent}
+          eventDidMount={(info) => {
+            const entry = info.event.extendedProps as CalendarEntry;
+            const bg = entry.color || CALENDAR_CATEGORY_COLORS[entry.category] || "#6b7280";
+            info.el.style.setProperty("background-color", bg, "important");
+            info.el.style.setProperty("border-color", bg, "important");
+            info.el.style.setProperty("color", "#ffffff", "important");
+          }}
           firstDay={0}
         />
       </div>

@@ -28,6 +28,7 @@ export interface CalendarEvent {
   start: string;
   end?: string;
   allDay: boolean;
+  color: string;
   backgroundColor: string;
   borderColor: string;
   textColor: string;
@@ -65,6 +66,7 @@ function entryToFullCalendarEvent(entry: CalendarEntry): CalendarEvent {
     start,
     end,
     allDay: isAllDay,
+    color,
     backgroundColor: color,
     borderColor: color,
     textColor: "#ffffff",

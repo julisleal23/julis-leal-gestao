@@ -143,7 +143,7 @@ export function detectCategory(title: string): string {
   if (/ensaio|session/.test(t)) return "ensaio";
   if (/lealprods|corporativo|evento\s+empresarial/.test(t)) return "evento_lealprods";
   if (/entrega|delivery|album|prazo|deadline/.test(t)) return "entrega";
-  if (/pessoal|dentista|medico|folga|ferias|aniversario/.test(t)) return "pessoal";
+  if (/pessoal|dentista|medico|folga|ferias|aniversario|parabens|niver/.test(t)) return "pessoal";
   if (/feriado|holiday/.test(t)) return "feriado";
   return "outro";
 }

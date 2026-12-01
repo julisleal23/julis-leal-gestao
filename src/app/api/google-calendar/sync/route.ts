@@ -121,7 +121,8 @@ async function pullFromCalendar(
   tokenKey: string,
   isSystemCal: boolean,
   stats: SyncStats,
-  errors: string[]
+  errors: string[],
+  forceUpdate = false
 ) {
   let syncToken = await getSyncToken(supabase, tokenKey);
 
@@ -223,7 +224,7 @@ async function pullFromCalendar(
 
         if (existing) {
           const needsColumnFill = !existing.google_calendar_id || !existing.google_html_link;
-          if (existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId) || needsColumnFill) {
+          if (forceUpdate || existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId) || needsColumnFill) {
             const updateData = { ...baseData };
             delete updateData.google_event_id;
             if (weddingId && !existing.wedding_id) {
@@ -392,12 +393,12 @@ export async function POST(request: Request) {
 
     // --- PHASE 2: Pull from PRIMARY calendar ---
     const needsRetryPrimary = await pullFromCalendar(
-      calendar, supabase, "primary", TOKEN_KEY_PRIMARY, false, stats, errors
+      calendar, supabase, "primary", TOKEN_KEY_PRIMARY, false, stats, errors, fullResync
     );
 
     // --- PHASE 3: Pull from SYSTEM calendar (Julis Leal Gestão) ---
     const needsRetrySystem = await pullFromCalendar(
-      calendar, supabase, systemCalendarId, TOKEN_KEY_SYSTEM, true, stats, errors
+      calendar, supabase, systemCalendarId, TOKEN_KEY_SYSTEM, true, stats, errors, fullResync
     );
 
     if (needsRetryPrimary || needsRetrySystem) {
