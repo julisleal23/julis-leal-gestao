@@ -156,7 +156,7 @@ async function pullFromCalendar(
 
         const { data: existing } = await supabase
           .from("calendar_entries")
-          .select("id, google_updated_at, wedding_id")
+          .select("id, google_updated_at, wedding_id, google_calendar_id, google_html_link")
           .eq("google_event_id", event.id)
           .maybeSingle();
 
@@ -222,7 +222,8 @@ async function pullFromCalendar(
         };
 
         if (existing) {
-          if (existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId)) {
+          const needsColumnFill = !existing.google_calendar_id || !existing.google_html_link;
+          if (existing.google_updated_at !== event.updated || (!existing.wedding_id && weddingId) || needsColumnFill) {
             const updateData = { ...baseData };
             delete updateData.google_event_id;
             if (weddingId && !existing.wedding_id) {
@@ -304,9 +305,12 @@ async function pullFromCalendar(
   return false;
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   const errors: string[] = [];
   const stats: SyncStats = { pushed: 0, pulled: 0, updated: 0, deleted: 0, linked: 0 };
+
+  const url = new URL(request.url);
+  const fullResync = url.searchParams.get("full") === "1";
 
   try {
     const calendar = await getCalendarClientWithRefresh();
@@ -316,6 +320,11 @@ export async function POST() {
 
     const supabase = getSupabaseAdmin();
     const systemCalendarId = await getOrCreateSystemCalendar(calendar);
+
+    if (fullResync) {
+      await supabase.from("settings").delete().eq("key", TOKEN_KEY_PRIMARY);
+      await supabase.from("settings").delete().eq("key", TOKEN_KEY_SYSTEM);
+    }
 
     // --- PHASE 1: Push local entries without google_event_id to the system calendar ---
     const { data: unpushed, error: unpushedErr } = await supabase

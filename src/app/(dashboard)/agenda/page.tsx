@@ -1,11 +1,16 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import "@fullcalendar/react/skeleton.css";
+import "@fullcalendar/react/themes/classic/theme.css";
+import "@fullcalendar/react/themes/classic/palette.css";
 import FullCalendar from "@fullcalendar/react";
+import classicThemePlugin from "@fullcalendar/react/themes/classic";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import listPlugin from "@fullcalendar/react/list";
+import ptBrLocale from "@fullcalendar/react/locales/pt-br";
 import type {
   EventClickInfo, DateSelectInfo, EventDropInfo,
   EventDisplayInfo, EventResizeDoneInfo,
@@ -60,13 +65,13 @@ export default function AgendaPage() {
   const [undoToast, setUndoToast] = useState<string | null>(null);
 
   // Auto-sync on mount
-  const doSync = useCallback(async () => {
+  const doSync = useCallback(async (full?: boolean) => {
     if (!gcal.status.connected || syncing) return;
     setSyncing(true);
     setSyncMessage(null);
     setSyncError(null);
     try {
-      const result = await gcal.sync();
+      const result = await gcal.sync(full);
       if (result?.error) {
         setSyncError(result.error);
         setTimeout(() => setSyncError(null), 10000);
@@ -493,14 +498,25 @@ export default function AgendaPage() {
 
           {/* Sync */}
           {gcal.status.connected && (
-            <button
-              onClick={doSync}
-              disabled={syncing}
-              className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-50 transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
-              <span className="hidden sm:inline">{syncing ? "Sincronizando..." : "Sincronizar"}</span>
-            </button>
+            <>
+              <button
+                onClick={() => doSync()}
+                disabled={syncing}
+                className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-50 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+                <span className="hidden sm:inline">{syncing ? "Sincronizando..." : "Sincronizar"}</span>
+              </button>
+              <button
+                onClick={() => doSync(true)}
+                disabled={syncing}
+                className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-500 hover:bg-neutral-50 transition-colors disabled:opacity-50"
+                title="Ressincroniza todos os eventos do Google (preenche dados faltantes)"
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+                <span className="hidden sm:inline">Ressincronizar tudo</span>
+              </button>
+            </>
           )}
 
           {/* New event */}
@@ -586,9 +602,9 @@ export default function AgendaPage() {
       <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden fc-custom">
         <FullCalendar
           ref={calendarRef}
-          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, listPlugin]}
+          plugins={[classicThemePlugin, dayGridPlugin, timeGridPlugin, interactionPlugin, listPlugin]}
           initialView="dayGridMonth"
-          locale="pt-br"
+          locale={ptBrLocale}
           timeZone="local"
           headerToolbar={{
             left: "prev,next today",

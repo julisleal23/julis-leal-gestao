@@ -57,9 +57,10 @@ export function useGoogleCalendar() {
     }
   }, []);
 
-  const sync = useCallback(async (): Promise<SyncResult | null> => {
+  const sync = useCallback(async (full?: boolean): Promise<SyncResult | null> => {
     try {
-      const res = await fetch("/api/google-calendar/sync", { method: "POST" });
+      const url = full ? "/api/google-calendar/sync?full=1" : "/api/google-calendar/sync";
+      const res = await fetch(url, { method: "POST" });
       const data = await res.json();
       if (data.retry) {
         const res2 = await fetch("/api/google-calendar/sync", { method: "POST" });
