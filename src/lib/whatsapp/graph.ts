@@ -209,6 +209,26 @@ export async function submitTemplateToMeta(template: {
   });
 }
 
+export async function subscribeAppToWaba(): Promise<boolean> {
+  const { businessAccountId } = getWhatsAppEnv();
+  if (!businessAccountId) {
+    throw new WhatsAppApiError("WHATSAPP_BUSINESS_ACCOUNT_ID não configurado no Netlify.", {
+      status: 503, code: null, retryable: false,
+    });
+  }
+  const data = await graphRequest<{ success?: boolean }>(`${businessAccountId}/subscribed_apps`, { method: "POST" });
+  return !!data.success;
+}
+
+export async function listWabaSubscriptions(): Promise<{ name?: string; id?: string }[]> {
+  const { businessAccountId } = getWhatsAppEnv();
+  if (!businessAccountId) return [];
+  const data = await graphRequest<{ data?: { whatsapp_business_api_data?: { name?: string; id?: string } }[] }>(
+    `${businessAccountId}/subscribed_apps`
+  );
+  return (data.data || []).map((d) => d.whatsapp_business_api_data || {});
+}
+
 export async function fetchTemplatesFromMeta(): Promise<
   { id: string; name: string; status: string; category: string; language: string; rejected_reason?: string }[]
 > {
