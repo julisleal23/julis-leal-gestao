@@ -1,7 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Machine-to-machine routes that verify their own HMAC signatures.
+const SIGNED_PUBLIC_PATHS = new Set(["/api/whatsapp/webhook", "/api/whatsapp/cron"]);
+
 export async function updateSession(request: NextRequest) {
+  if (SIGNED_PUBLIC_PATHS.has(request.nextUrl.pathname)) {
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
