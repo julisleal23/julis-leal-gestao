@@ -149,15 +149,13 @@ export const CONTRACT_STATUS_COLORS: Record<string, { bg: string; text: string }
 };
 
 export const BRAND_OPTIONS = [
-  { value: "julis_leal", label: "Julis Leal Fotografia" },
-  { value: "le_cinque", label: "Le Cinque Storymaker" },
-  { value: "lealprods", label: "lealprods" },
+  { value: "julis_leal", label: "Julislealphoto" },
+  { value: "le_cinque", label: "Le Cinque" },
 ] as const;
 
 export const BRAND_COLORS: Record<string, { bg: string; text: string }> = {
   julis_leal: { bg: "bg-blue-50", text: "text-blue-700" },
   le_cinque: { bg: "bg-purple-50", text: "text-purple-700" },
-  lealprods: { bg: "bg-orange-50", text: "text-orange-700" },
 };
 
 export const RECURRENCE_OPTIONS = [

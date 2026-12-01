@@ -205,7 +205,7 @@ export interface Installment {
   updated_at: string;
 }
 
-export type Brand = "julis_leal" | "le_cinque" | "lealprods";
+export type Brand = "julis_leal" | "le_cinque";
 
 export type RecurrenceFrequency = "mensal" | "trimestral" | "semestral" | "anual";
 
