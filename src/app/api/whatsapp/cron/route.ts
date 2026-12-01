@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getServiceSupabase } from "@/lib/supabase/admin";
 import { runRetryQueue, verifyCronRequest } from "@/lib/whatsapp/retry";
+import {
+  REMINDERS_LAST_RUN_KEY, runAutomaticReminders, saoPauloHour, saoPauloToday,
+} from "@/lib/whatsapp/reminders";
 
 export const dynamic = "force-dynamic";
+
+const REMINDER_HOUR = 9;
 
 async function isAuthorized(req: NextRequest): Promise<"cron" | "user" | null> {
   const secret = process.env.META_APP_SECRET || "";
@@ -27,5 +32,20 @@ export async function POST(req: NextRequest) {
   }
 
   const retry = await runRetryQueue(supabase);
-  return NextResponse.json({ caller, retry });
+
+  // Reminders only go out from the scheduled job, once a day, after 9h in São Paulo.
+  let reminders: Record<string, unknown> = { ran: false };
+  if (caller === "cron" && saoPauloHour() >= REMINDER_HOUR) {
+    const today = saoPauloToday();
+    const { data: last } = await supabase.from("settings").select("value").eq("key", REMINDERS_LAST_RUN_KEY).maybeSingle();
+    if (last?.value !== today) {
+      await supabase.from("settings").upsert(
+        { key: REMINDERS_LAST_RUN_KEY, value: today, updated_at: new Date().toISOString() },
+        { onConflict: "key" }
+      );
+      reminders = { ran: true, ...(await runAutomaticReminders(supabase)) };
+    }
+  }
+
+  return NextResponse.json({ caller, retry, reminders });
 }
