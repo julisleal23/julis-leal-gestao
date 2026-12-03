@@ -7,6 +7,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { DEFAULT_PRICING, PRICING_SETTINGS_KEY, type WhatsAppPricing } from "@/lib/whatsapp/pricing";
 import { WhatsAppTemplatesSettings } from "./whatsapp-templates-settings";
+import { AiProfileSettings } from "./ai-profile-settings";
 
 interface StatusResponse {
   ready: boolean;
@@ -331,6 +332,7 @@ export function WhatsAppSettings() {
         </div>
       </details>
 
+      <AiProfileSettings />
       <WhatsAppTemplatesSettings />
     </div>
   );
