@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, MessageCircle } from "lucide-react";
+import { AlertTriangle, FlaskConical, MessageCircle } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConversationList } from "@/components/whatsapp/conversation-list";
@@ -87,10 +87,18 @@ export default function WhatsAppPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="WhatsApp"
-        description={`${inbox.conversations.filter((c) => !c.archived).length} conversas · respostas dentro de 24h são grátis`}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader
+          title="WhatsApp"
+          description={`${inbox.conversations.filter((c) => !c.archived).length} conversas · respostas dentro de 24h são grátis`}
+        />
+        <Link
+          href="/whatsapp/laboratorio"
+          className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-50"
+        >
+          <FlaskConical className="h-3.5 w-3.5" /> Laboratório de tom da IA
+        </Link>
+      </div>
 
       {status && !status.ready && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
