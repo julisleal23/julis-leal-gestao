@@ -9,6 +9,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ExpenseForm } from "@/components/financeiro/expense-form";
+import { BankReconciliation } from "@/components/financeiro/bank-reconciliation";
 import { useFinanceiro } from "@/hooks/use-financeiro";
 import type { InstallmentWithDetails } from "@/hooks/use-financeiro";
 import {
@@ -139,6 +140,7 @@ export default function FinanceiroPage() {
     installments, expenses, summary, cashFlow, loading,
     brandFilter, setBrandFilter,
     markAsPaid, addExpense, markExpensePaid, deleteExpense,
+    allInstallments, refetch,
   } = useFinanceiro();
 
   const [view, setView] = useState("resumo");
@@ -227,6 +229,7 @@ export default function FinanceiroPage() {
             { id: "receitas", label: "Receitas", count: pendingInstallments.length },
             { id: "despesas", label: "Despesas", count: pendingExpenses.length },
             { id: "fluxo", label: "Fluxo de caixa" },
+            { id: "conciliacao", label: "Conciliação" },
           ]}
           activeTab={view}
           onChange={(id) => setView(id)}
@@ -503,6 +506,10 @@ export default function FinanceiroPage() {
       )}
 
       {/* TAB: Fluxo de caixa */}
+      {!loading && view === "conciliacao" && (
+        <BankReconciliation installments={allInstallments} onChanged={refetch} />
+      )}
+
       {!loading && view === "fluxo" && (
         <div className="space-y-6">
           <Card>
